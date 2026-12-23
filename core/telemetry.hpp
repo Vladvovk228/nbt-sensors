@@ -10,16 +10,14 @@
 namespace nbts {
 
 enum Id {
-    kSpeed, kGear, kCoolant, kOil, kOutside, kRange, kFuel, kBattery,
-    kFuelRate,      // л/ч, расчёт по счётчику
-    kFuelPer100,    // л/100 км, только от 5 км/ч
+    kSpeed, kGear, kCoolant, kOil, kAtf, kOutside, kRange, kFuel, kBattery,
     kAccelLong,     // продольное ускорение, g, расчёт по скорости
     kIdCount
 };
 
 inline const char* idName(int i) {
-    static const char* const n[kIdCount] = {"speed", "gear", "coolant", "oil", "outside", "range", "fuel", "battery",
-                                            "l/h", "l/100", "g_long"};
+    static const char* const n[kIdCount] = {"speed", "gear", "coolant", "oil", "atf", "outside", "range", "fuel",
+                                            "battery", "g_long"};
     return i >= 0 && i < kIdCount ? n[i] : "?";
 }
 
@@ -49,14 +47,14 @@ inline bool number(const char* json, const char* key, double* out) {
 
 class Telemetry {
 public:
-    enum { kSourceLostMs = 5000, kWindow = 6 };
+    enum { kSourceLostMs = 5000 };
 
-    Telemetry() : fuelScale(1.0) { reset(); }
+    Telemetry() { reset(); }
 
     void reset() {
         for (int i = 0; i < kIdCount; ++i) val_[i].clear();
         aliveMs_ = -1;
-        clearRates();
+        n_ = 0;
     }
 
     // CDS шлёт значение только при изменении, поэтому старое значение само по себе НЕ устаревшее (масло может
@@ -71,7 +69,7 @@ public:
         return val_[id];
     }
 
-    // Одно свойство CDS. false: имя неизвестно.
+    // Одно свойство. false: ядру оно не нужно.
     bool onCds(const char* name, const char* json) {
         if (!strcmp(name, "driving.speedActual")) { put(kSpeed, json, "speedActual", 0, 400); return true; }
         if (!strcmp(name, "driving.gear")) { put(kGear, json, "gear", 0, 14); return true; }   // 15: нет данных
@@ -87,45 +85,22 @@ public:
             return true;
         }
         if (!strcmp(name, "sensors.battery")) { put(kBattery, json, "battery", 0, 100); return true; }   // 255: нет данных
-        if (!strcmp(name, "engine.consumption")) {
-            double x;
-            haveCounter_ = number(json, "consumption", &x) && x >= 0 && x <= 65535;
-            if (haveCounter_) counter_ = (long)x;
-            return true;
-        }
+        if (!strcmp(name, "nbts.atf")) { put(kAtf, json, "atf", -50, 200); return true; }   // наше имя: в CDS этого нет
         return false;
     }
 
-    // Раз в секунду: производные величины.
+    // Раз в секунду: продольное ускорение за последние две секунды.
     void tick(long long ms) {
         if (n_ && ms <= when_[n_ - 1]) return;
-        if (n_ && ms - when_[n_ - 1] > 3000) clearSamples();   // разрыв записи: по нему скорость изменения не считать
-        if (!haveCounter_ || !val_[kSpeed].ok) {
-            clearSamples();
-            return;
-        }
-        if (n_ == kWindow) {
-            for (int i = 1; i < kWindow; ++i) { when_[i - 1] = when_[i]; cnt_[i - 1] = cnt_[i]; spd_[i - 1] = spd_[i]; }
+        if (!val_[kSpeed].ok || (n_ && ms - when_[n_ - 1] > 3000)) { n_ = 0; val_[kAccelLong].clear(); }
+        if (!val_[kSpeed].ok) return;
+        if (n_ == 3) {
+            for (int i = 1; i < 3; ++i) { when_[i - 1] = when_[i]; spd_[i - 1] = spd_[i]; }
             --n_;
         }
-        when_[n_] = ms; cnt_[n_] = counter_; spd_[n_] = val_[kSpeed].v;
-        ++n_;
-        if (n_ < 3) return;
-
-        // engine.consumption: счётчик с переполнением на 65536. Цена деления (1 мкл) ПРЕДПОЛОЖЕНИЕ, проверить
-        // по заправке или бортовому компьютеру и поправить fuelScale.
-        long counts = 0;
-        for (int i = 1; i < n_; ++i) counts += (cnt_[i] - cnt_[i - 1]) & 0xffff;
-        const double lph = counts / ((when_[n_ - 1] - when_[0]) / 1000.0) * 0.0036 * fuelScale;
-        val_[kFuelRate].set(lph);
-        if (val_[kSpeed].v >= 5) val_[kFuelPer100].set(lph / val_[kSpeed].v * 100);
-        else val_[kFuelPer100].clear();
-
-        const double dt = (when_[n_ - 1] - when_[n_ - 3]) / 1000.0;
-        val_[kAccelLong].set((spd_[n_ - 1] - spd_[n_ - 3]) / 3.6 / dt / 9.80665);
+        when_[n_] = ms; spd_[n_] = val_[kSpeed].v;
+        if (++n_ == 3) val_[kAccelLong].set((spd_[2] - spd_[0]) / 3.6 / ((when_[2] - when_[0]) / 1000.0) / 9.80665);
     }
-
-    double fuelScale;   // калибровка расхода, потерю связи переживает
 
 private:
     void put(int id, const char* json, const char* key, double lo, double hi) {
@@ -133,18 +108,11 @@ private:
         if (number(json, key, &x) && x >= lo && x <= hi) val_[id].set(x);
         else val_[id].clear();
     }
-    void clearSamples() {
-        n_ = 0;
-        val_[kFuelRate].clear(); val_[kFuelPer100].clear(); val_[kAccelLong].clear();
-    }
-    void clearRates() { clearSamples(); haveCounter_ = false; counter_ = 0; }
 
     Value val_[kIdCount];
-    long long aliveMs_, when_[kWindow];
-    long counter_, cnt_[kWindow];
-    double spd_[kWindow];
+    long long aliveMs_, when_[3];
+    double spd_[3];
     int n_;
-    bool haveCounter_;
 };
 
 // Передача по driving.gear: 1 N, 2 R, 3 P, 5 и выше: D (номер ступени из числа не выводим, пока не проверен).
