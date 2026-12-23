@@ -16,8 +16,8 @@ static void frames(const App& a, long long ms) {
             const Item& t = s.it[i];
             const double w = p.font(t.font).width(t.s), l = t.align == 'l' ? t.x : t.align == 'r' ? t.x - w : t.x - w / 2;
             // свободное место: страница 0 делится схемой и панелью, на странице 1 подпись пика не доходит до чисел
-            const double max = page == 0 && t.x < 800 ? 806 : page == 1 && t.align == 'l' ? 1064 : 1244;
-            if (l < 40 || l + w > max) { printf("page %d: '%s' %.0f..%.0f\n", page, t.s, l, l + w); CHECK(!"text fits"); }
+            const double max = page == 0 && t.x < 740 ? 740 : page == 1 && t.align == 'l' ? 966 : kViewX + kViewW - 4;
+            if (l < kViewX + 4 || l + w > max) { printf("page %d: '%s' %.0f..%.0f\n", page, t.s, l, l + w); CHECK(!"text fits"); }
         }
     }
 }

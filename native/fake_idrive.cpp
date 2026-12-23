@@ -97,7 +97,7 @@ int main(int, char** argv) {
     CHECK(focus.count(10) && actions.count(21) && actions.count(22) && actions.count(23) && actions.count(24));
     run(3500);
     CHECK(cds.count("engine.temperature") && cds.count("driving.speedActual") && cds.count("driving.gear") && cds.count("sensors.battery"));
-    CHECK(images[31].size() == 1 && images[32].size() == 1 && images[33].size() == 1 && images[34].size() == 1);
+    CHECK(images[31].size() == 1 && images[32].size() == 1);
     CHECK(images[31].size() && images[31][0].compare(1, 3, "PNG") == 0);
     CHECK(frames() == 0);   // страница закрыта: ничего не рисуем
     setFocus(true); run(700);
@@ -125,6 +125,7 @@ int main(int, char** argv) {
     CHECK(frames() == hidden);
     setFocus(true); run(700);
     CHECK(frames() == hidden + 1);   // вернулись: сразу свежий кадр
+    CHECK(images[31].size() == 3 && images[32].size() == 3);   // значки шлём и при каждом открытии
     pluginAppInfo.destroy(a);
     CHECK(apps == 0 && stopped == 1 && cds.empty());
     const size_t gone = frames();

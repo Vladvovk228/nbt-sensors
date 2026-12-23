@@ -99,7 +99,7 @@ static void peaksAndGraph() {
     show(a, 199000, 1);
     CHECK(find("111°") && find("пик на 3-й мин") && find("пик на 1-й мин"));
     CHECK(count(Item::kLine) == 2 * 39);       // точка раз в 5 секунд
-    for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kLine) CHECK(s.it[i].x >= 90 && s.it[i].w <= 806 && s.it[i].y >= 80 && s.it[i].h <= 425);
+    for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kLine) CHECK(s.it[i].x >= 125 && s.it[i].w <= 726 && s.it[i].y >= 80 && s.it[i].h <= 425);
     for (int i = 200; i < 3000; ++i) { temp(a, i % 7 ? 90 : -40, i % 5 ? 95 : 159, i * 1000LL); a.second(i * 1000LL); }
     show(a, 2999000, 1);
     CHECK(count(Item::kLine) == 240 && s.n < Scene::kMax);

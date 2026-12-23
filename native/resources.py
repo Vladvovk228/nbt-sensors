@@ -1,5 +1,6 @@
 """Тексты и картинки страницы для iDrive: python resources.py папка"""
 import pathlib
+import struct
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
@@ -17,5 +18,13 @@ assert used == set(TEXTS), (used, set(TEXTS))
 with zipfile.ZipFile(out / "NbtSensors_Texts.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for lang in LANGUAGES:
         z.writestr(lang + ".txt", f"100000={lang}\n" + "".join(f"{k}={v[lang != 'ru']}\n" for k, v in sorted(TEXTS.items())))
-with zipfile.ZipFile(out / "NbtSensors_Images.zip", "w"):
-    pass
+# значки по номерам из XML достаём из общих ресурсов (вид 4 в core/pack.hpp)
+pack = (here.parent / "build" / "assets.bin").read_bytes()
+blobs = {}
+for i in range(struct.unpack_from("<I", pack, 4)[0]):
+    name, kind, _, _, at, size = struct.unpack_from("<16s5I", pack, 8 + i * 36)
+    if kind == 4:
+        blobs[name.rstrip(b"\0").decode()] = pack[at:at + size]
+with zipfile.ZipFile(out / "NbtSensors_Images.zip", "w") as z:
+    for e in page.iter("imageIdModel"):
+        z.writestr(e.get("imageId") + ".png", blobs["icon%d" % (int(e.get("imageId")) - 31)])

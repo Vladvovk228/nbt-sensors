@@ -2,6 +2,7 @@
 const W = 1280, H = 480;
 const C = { ink: '#F3F1EC', dim: '#A09C95', line: '#4A4A4C', cold: '#5DB7FF', warm: '#FFB23E', hot: '#FF5340', ready: '#8FDC9A', cool: '#8E9AA6' };
 const num = (v, d = 0) => v == null ? '--' : v.toFixed(d).replace(/^-(0,?0*)$/, '$1').replace('.', ',').replace('-', '−');
+let PLAIN = false;   // без своих линий: в машине их рисует сам iDrive, а фон у него почти чёрный
 let BG = false;   // только неподвижная часть экрана, для ресурсов NBT
 const D = (...a) => BG ? '' : T(...a), dyn = s => BG ? '' : s;
 const deg = v => num(v) + (v == null ? '' : '°');
@@ -15,7 +16,8 @@ const rays = m => `<g transform="${m ? `translate(${W} 0) scale(-1 1)` : ''}">
   <path d="M-4 66C26 150 34 330 6 480" fill="none" stroke="#C6D0D8" stroke-width="7" opacity=".16" filter="url(#gl)"/>
   <path d="M-4 66C26 150 34 330 6 480" fill="none" stroke="url(#ar)" stroke-width="2.4"/></g>`;
 const rule = (x, y, w) => `<rect x="${x}" y="${y - .75}" width="${w}" height="1.8" fill="url(#ru)"/>`;
-const header = (title, page) => `<defs>
+const RU = `<linearGradient id="ru"><stop offset="0" stop-color="#C6D0D8"/><stop offset=".5" stop-color="#6D7882"/><stop offset="1" stop-color="#6D7882" stop-opacity=".12"/></linearGradient>`;
+const header = (title, page) => PLAIN ? `<defs>${RU}</defs><rect width="${W}" height="${H}" fill="#000"/>` : `<defs>
     <radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="420" cy="250" r="900"><stop offset="0" stop-color="#1B2026"/><stop offset=".45" stop-color="#0E1114"/><stop offset="1" stop-color="#050607"/></radialGradient>
     <linearGradient id="hl"><stop offset="0" stop-color="#E9EFF4" stop-opacity=".15"/><stop offset=".10" stop-color="#F4F8FB"/><stop offset=".36" stop-color="#9AA6B0"/><stop offset=".8" stop-color="#5C6770"/><stop offset="1" stop-color="#5C6770" stop-opacity="0"/></linearGradient>
     <linearGradient id="hs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#AEBBC6" stop-opacity="0"/><stop offset="1" stop-color="#AEBBC6" stop-opacity=".20"/></linearGradient>
@@ -24,7 +26,7 @@ const header = (title, page) => `<defs>
     <linearGradient id="tf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2A3138"/><stop offset="1" stop-color="#0C0F12"/></linearGradient>
     <linearGradient id="ar" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="66" y2="480"><stop offset="0" stop-color="#DCE5EC" stop-opacity="0"/><stop offset=".45" stop-color="#EEF4F8"/><stop offset="1" stop-color="#8794A0" stop-opacity=".15"/></linearGradient>
     <radialGradient id="ry" gradientUnits="userSpaceOnUse" cx="62" cy="296" r="190"><stop offset=".28" stop-color="#C6D0D8" stop-opacity="0"/><stop offset=".7" stop-color="#C6D0D8" stop-opacity=".55"/><stop offset="1" stop-color="#C6D0D8" stop-opacity=".25"/></radialGradient>
-    <linearGradient id="ru"><stop offset="0" stop-color="#C6D0D8"/><stop offset=".5" stop-color="#6D7882"/><stop offset="1" stop-color="#6D7882" stop-opacity=".12"/></linearGradient>
+    ${RU}
     <filter id="gl" filterUnits="userSpaceOnUse" x="-60" y="0" width="1400" height="480"><feGaussianBlur stdDeviation="4"/></filter></defs>
   <rect width="${W}" height="${H}" fill="url(#bg)"/>${rays(0)}${rays(1)}
   <rect x="0" y="12" width="620" height="51" fill="url(#hs)" mask="url(#hm)"/>
@@ -55,7 +57,7 @@ function car(d, x, y) {
   return `<g transform="translate(${x} ${y})" fill="none" stroke-linejoin="round" stroke-linecap="round">
     ${wheel(108, 100, d.tyres[0].state)}${wheel(108, -100, d.tyres[1].state)}${wheel(495, 100, d.tyres[2].state)}${wheel(495, -100, d.tyres[3].state)}
     <g stroke="#8C8A86" stroke-width="2.4">${half}<g transform="scale(1 -1)">${half}</g></g>
-    <g stroke="#6B6966" stroke-width="3"><path d="M284 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="#0E1114"/></g>
+    <g stroke="#6B6966" stroke-width="3"><path d="M284 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="${PLAIN ? '#000' : '#0E1114'}"/></g>
     ${dyn(`<rect x="46" y="-15" width="132" height="30" rx="7" fill="${oc}" fill-opacity=".22" stroke="${oc}" stroke-width="2.4"/>
     <g stroke="${oc}" stroke-width="2.2">${cyl}</g>
     <path d="M178 -13L206 -17H232L284 -7V7L232 17H206L178 13Z" fill="${gc}" fill-opacity=".22" stroke="${gc}" stroke-width="2.2"/>`)}
@@ -64,7 +66,7 @@ function car(d, x, y) {
   ${D(x + 122, y + 46, deg(d.coolant), 38, { w: 700 })}${T(x + 122, y + 72, 'антифриз', 24, { c: C.dim })}
   ${D(x + 247, y - 25, deg(d.atf), 38, { w: 700, c: gc, a: 'middle' })}
   ${T(x + 247, y + 44, 'АКПП', 24, { c: C.dim, a: 'middle' })}
-  <rect x="${x + 546}" y="${y - 34}" width="70" height="66" rx="7" fill="#0E1114" stroke="#8C8A86" stroke-width="2"/>
+  <rect x="${x + 546}" y="${y - 34}" width="70" height="66" rx="7" fill="${PLAIN ? '#000' : '#0E1114'}" stroke="#8C8A86" stroke-width="2"/>
   ${D(x + 581, y - 4, d.battery == null ? '--' : num(d.battery) + '%', 27, { w: 700, a: 'middle' })}
   ${T(x + 581, y + 22, 'АКБ', 21, { c: C.dim, a: 'middle' })}`;
 }
@@ -79,7 +81,7 @@ function tyre(t, x, y) {
 }
 
 function overview(d) {
-  const ready = d.warm === 3, x = 812, w = 420;
+  const ready = d.warm === 3, x = 745, w = 395;
   const over = d.oil > 130, st = over ? ['Масло перегрето', C.hot] : { 0: ['Нет данных', C.dim], 1: ['Двигатель холодный', C.cold], 2: ['Почти прогрет', C.warm], 3: ['Двигатель прогрет', C.ready] }[d.warm];
   const min = d.warmLeft == null ? null : Math.max(1, Math.ceil(d.warmLeft / 60));
   const sub = d.warm === 0 ? '' : over ? 'Снизить нагрузку' : ready ? 'Можно полную нагрузку' : min ? `Не нагружать ещё ≈ ${min} мин` : 'Пока без полной нагрузки';
@@ -87,7 +89,7 @@ function overview(d) {
   const oc = ready && d.oil <= 130 ? C.ready : oilColor(d.oil), mark = (v, t) =>
     dyn(`<path d="M${px(v)} 270V296" stroke="${C.ink}" stroke-width="3"/>`) + T(px(v), 322, t, 24, { c: C.dim, a: 'middle' });
   return header('Машина', 0) + car(d, 78, 272) +
-    tyre(d.tyres[1], 140, 122) + tyre(d.tyres[3], 500, 122) + tyre(d.tyres[0], 140, 452) + tyre(d.tyres[2], 500, 452) +
+    tyre(d.tyres[1], 140, 122) + tyre(d.tyres[3], 440, 122) + tyre(d.tyres[0], 140, 452) + tyre(d.tyres[2], 440, 452) +
     D(x, 130, st[0], 46, { w: 700, c: st[1] }) + D(x, 168, sub, 30) +
     T(x, 248, 'Масло', 30, { c: C.dim }) + D(x + w, 250, deg(d.oil), 60, { w: 700, a: 'end', c: oc }) +
     `<rect x="${x}" y="272" width="${w}" height="18" rx="9" fill="#2A2B2D"/>` +
@@ -95,42 +97,42 @@ function overview(d) {
     mark(80, '80° готов') + mark(130, '130°') +
     rule(x, 360, w) +
     [['На улице', deg(d.outside)], ['Запас хода', num(d.range) + (d.range == null ? '' : ' км')], ['Пик масла', deg(d.peakOil.v)]].map(([k, v], i) =>
-      T(x + i * 146, 402, k, 24, { c: C.dim }) + D(x + i * 146, 444, v, 38, { w: 700 })).join('');
+      T(x + i * 137, 402, k, 24, { c: C.dim }) + D(x + i * 137, 444, v, 38, { w: 700 })).join('');
 }
 
 function temps(d) {
-  const x0 = 96, x1 = 800, y0 = 420, y1 = 104, lo = 0, hi = 130, n = 121;
+  const x0 = 130, x1 = 720, y0 = 420, y1 = 104, lo = 0, hi = 130, n = 121;
   const X = i => x1 - (d.hist.length - 1 - i) * (x1 - x0) / (n - 1), Y = v => y0 - (v - lo) / (hi - lo) * (y0 - y1);
   const path = k => d.hist.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(p[k]).toFixed(1)}`).join('');
   const oc = d.oil > 130 ? C.hot : C.warm;
   const peak = (y, name, now, p, c) => `
-    <rect x="880" y="${y - 27}" width="7" height="60" rx="3.5" fill="${c}"/>
-    ${T(904, y, name, 30, { w: 600 })}${D(904, y + 31, p.v == null ? '' : `пик на ${Math.floor(p.at / 60) + 1}-й мин`, 24, { c: C.dim })}
-    ${D(1128, y + 18, deg(now), 34, { a: 'end', c: C.dim, w: 600 })}${D(1232, y + 20, deg(p.v), 50, { a: 'end', w: 700 })}`;
+    <rect x="778" y="${y - 27}" width="7" height="60" rx="3.5" fill="${c}"/>
+    ${T(802, y, name, 30, { w: 600 })}${D(802, y + 31, p.v == null ? '' : `пик на ${Math.floor(p.at / 60) + 1}-й мин`, 24, { c: C.dim })}
+    ${D(1028, y + 18, deg(now), 34, { a: 'end', c: C.dim, w: 600 })}${D(1138, y + 20, deg(p.v), 50, { a: 'end', w: 700 })}`;
   return header('Температуры', 1) +
     [0, 40, 80, 120].map(v => `<path d="M${x0} ${Y(v)}H${x1}" stroke="${v === 80 ? '#77746F' : '#2C2D2F'}" stroke-width="1.5" ${v === 80 ? 'stroke-dasharray="8 7"' : ''}/>` + T(x0 - 12, Y(v) + 8, v + '°', 24, { c: C.dim, a: 'end' })).join('') +
     T(x0 + 8, Y(80) - 9, 'масло прогрето', 23, { c: C.dim }) +
     dyn(`<path d="${path(1)}" fill="none" stroke="${C.cool}" stroke-width="4"/><path d="${path(0)}" fill="none" stroke="${oc}" stroke-width="5"/>`) +
     T(x0, 456, '10 мин назад', 24, { c: C.dim }) + T(x1, 456, 'сейчас', 24, { c: C.dim, a: 'end' }) +
-    T(1128, 104, 'сейчас', 24, { c: C.dim, a: 'end' }) + T(1232, 104, 'пик', 24, { c: C.dim, a: 'end' }) +
+    T(1028, 104, 'сейчас', 24, { c: C.dim, a: 'end' }) + T(1138, 104, 'пик', 24, { c: C.dim, a: 'end' }) +
     peak(158, 'Масло', d.oil, d.peakOil, C.warm) + peak(258, 'Антифриз', d.coolant, d.peakCoolant, C.cool) + peak(358, 'АКПП', d.atf, d.peakAtf, '#6E6B67') +
-    T(880, 456, 'Пики за эту поездку', 24, { c: C.dim });
+    T(778, 456, 'Пики за эту поездку', 24, { c: C.dim });
 }
 
 function sprint(d) {
   const ready = d.warm === 3 && !(d.oil > 130);
   const run = (y, name, last, best) => `
-    ${rule(590, y + 40, 642)}
-    ${T(590, y + 6, name, 40, { w: 600 })}
-    ${D(1010, y + 10, num(last, 1), 74, { a: 'end', w: 700 })}${D(1020, y + 10, last == null ? '' : 'с', 30, { c: C.dim })}
-    ${D(1200, y + 6, num(best, 1), 50, { a: 'end', w: 600, c: C.ready })}${D(1208, y + 6, best == null ? '' : 'с', 26, { c: C.dim })}`;
+    ${rule(530, y + 40, 608)}
+    ${T(530, y + 6, name, 40, { w: 600 })}
+    ${D(925, y + 10, num(last, 1), 74, { a: 'end', w: 700 })}${D(935, y + 10, last == null ? '' : 'с', 30, { c: C.dim })}
+    ${D(1095, y + 6, num(best, 1), 50, { a: 'end', w: 600, c: C.ready })}${D(1103, y + 6, best == null ? '' : 'с', 26, { c: C.dim })}`;
   return header('Разгон', 2) +
-    D(270, 292, num(d.speed), 200, { w: 700, a: 'middle' }) + T(270, 338, 'км/ч', 32, { c: C.dim, a: 'middle' }) +
-    dyn(`<rect x="70" y="384" width="400" height="60" rx="8" fill="none" stroke="${ready ? C.ready : C.warm}" stroke-width="2"/>`) +
-    D(270, 424, ready ? `Масло ${deg(d.oil)}, можно` : `Масло ${deg(d.oil)}, рано`, 32, { w: 600, a: 'middle', c: ready ? C.ready : C.warm }) +
-    T(1030, 118, 'последний', 26, { c: C.dim, a: 'end' }) + T(1222, 118, 'лучший', 26, { c: C.dim, a: 'end' }) +
+    D(280, 292, num(d.speed), 200, { w: 700, a: 'middle' }) + T(280, 338, 'км/ч', 32, { c: C.dim, a: 'middle' }) +
+    dyn(`<rect x="90" y="384" width="380" height="60" rx="8" fill="none" stroke="${ready ? C.ready : C.warm}" stroke-width="2"/>`) +
+    D(280, 424, ready ? `Масло ${deg(d.oil)}, можно` : `Масло ${deg(d.oil)}, рано`, 32, { w: 600, a: 'middle', c: ready ? C.ready : C.warm }) +
+    T(945, 118, 'последний', 26, { c: C.dim, a: 'end' }) + T(1117, 118, 'лучший', 26, { c: C.dim, a: 'end' }) +
     run(202, '0–100 км/ч', d.s100, d.s100best) + run(312, '80–120 км/ч', d.s80, d.s80best) +
-    T(590, 422, 'Замер начинается сам, когда машина трогается', 27, { c: C.dim });
+    T(530, 422, 'Замер начинается сам, когда машина трогается', 27, { c: C.dim });
 }
 
-module.exports = { W, H, background: v => { BG = v; }, empty: { warm: 0, tyres: [0, 0, 0, 0].map(() => ({ state: 0 })), hist: [], peakOil: {}, peakCoolant: {}, peakAtf: {} }, screens: { overview, temps, sprint } };
+module.exports = { W, H, background: v => { BG = v; }, plain: v => { PLAIN = v; }, empty: { warm: 0, tyres: [0, 0, 0, 0].map(() => ({ state: 0 })), hist: [], peakOil: {}, peakCoolant: {}, peakAtf: {} }, screens: { overview, temps, sprint } };

@@ -65,7 +65,7 @@ inline bool overheated(const Value& oil) { return oil.ok && oil.v > kOilHot; }
 inline uint32_t oilColor(const Value& v) { return !v.ok ? DIM : v.v < Warmup::kWarmFrom ? COLD : v.v < Warmup::kReadyFrom ? WARM : overheated(v) ? HOT : INK; }
 
 inline void tyre(Scene& s, const Tyre& t, int state, int wheel) {
-    static const int at[kWheels][4] = {{140, 452, 186, 372}, {140, 122, 186, 172}, {500, 452, 573, 372}, {500, 122, 573, 172}};
+    static const int at[kWheels][4] = {{140, 452, 186, 372}, {140, 122, 186, 172}, {440, 452, 573, 372}, {440, 122, 573, 172}};
     const int* p = at[wheel];
     const uint32_t c = state == Tyres::kLow ? HOT : state == Tyres::kUneven ? WARM : INK;
     if (c != INK) {
@@ -84,7 +84,7 @@ inline void overview(const App& a, long long ms, Scene& s) {
     const uint32_t oc = oilColor(oil), gc = !atf.ok ? DIM : atf.v < 40 ? COLD : INK;
     const int state = oil.ok ? a.warm.state() : Warmup::kNoData;
     const bool ready = state == Warmup::kReady, hot = overheated(oil);
-    enum { X = 812, WIDTH = 420 };
+    enum { X = 745, WIDTH = 395 };
 
     static const Tyres empty;
     const Tyres& w = a.t.alive(ms) ? a.tyres : empty;
@@ -118,8 +118,8 @@ inline void overview(const App& a, long long ms, Scene& s) {
     }
     for (int i = 0; i < 2; ++i) { const double x = X + (i ? 130 : 80) / 140.0 * WIDTH; s.line(x, 271.5, x, 294.5, 3, INK); }   // отметки поверх шкалы
     s.text("38b", Str(a.t.get(kOutside, ms), 0, "°").s, X, 444, INK);
-    s.text("38b", Str(a.t.get(kRange, ms), 0, " км").s, X + 146, 444, INK);
-    s.text("38b", Str(a.oil.max, 0, "°").s, X + 292, 444, INK);
+    s.text("38b", Str(a.t.get(kRange, ms), 0, " км").s, X + 137, 444, INK);
+    s.text("38b", Str(a.oil.max, 0, "°").s, X + 274, 444, INK);
 }
 
 inline double graphY(double v) { return 420 - (v < 0 ? 0 : v > 130 ? 130 : v) / 130 * 316; }
@@ -130,16 +130,16 @@ inline void temperatures(const App& a, long long ms, Scene& s) {
     for (int k = 0; k < 2; ++k) {   // антифриз, поверх него масло
         const double* h = k ? a.ho : a.hc;
         for (int i = 1; i < a.nh; ++i) {
-            const double x = 800 - (a.nh - 1 - i) * (704.0 / (App::kHist - 1));
+            const double x = 720 - (a.nh - 1 - i) * (590.0 / (App::kHist - 1));
             const uint32_t c = !k ? COOL : overheated(now[0]) ? HOT : WARM;
-            s.line(x - 704.0 / (App::kHist - 1), graphY(h[i - 1]), x, graphY(h[i]), k ? 5 : 4, c);
+            s.line(x - 590.0 / (App::kHist - 1), graphY(h[i - 1]), x, graphY(h[i]), k ? 5 : 4, c);
         }
     }
     for (int i = 0; i < 3; ++i) {
         const int y = 158 + i * 100;
-        if (peak[i]->max.ok) { char b[48]; snprintf(b, sizeof b, "пик на %lld-й мин", peak[i]->atMs / 60000 + 1); s.text("24m", b, 904, y + 31, DIM); }
-        s.text("34s", Str(now[i], 0, "°").s, 1128, y + 18, DIM, 'r');
-        s.text("50b", Str(peak[i]->max, 0, "°").s, 1232, y + 20, INK, 'r');
+        if (peak[i]->max.ok) { char b[48]; snprintf(b, sizeof b, "пик на %lld-й мин", peak[i]->atMs / 60000 + 1); s.text("24m", b, 802, y + 31, DIM); }
+        s.text("34s", Str(now[i], 0, "°").s, 1028, y + 18, DIM, 'r');
+        s.text("50b", Str(peak[i]->max, 0, "°").s, 1138, y + 20, INK, 'r');
     }
 }
 
@@ -147,24 +147,25 @@ inline void sprint(const App& a, long long ms, Scene& s) {
     const Value oil = a.t.get(kOil, ms);
     const bool ready = oil.ok && a.warm.state() == Warmup::kReady && !overheated(oil);
     const uint32_t c = ready ? READY : WARM;
-    s.text("200b", Str(a.t.get(kSpeed, ms), 0).s, 270, 292, INK, 'c');
-    s.mask("box", 66, 380, c);
+    s.text("200b", Str(a.t.get(kSpeed, ms), 0).s, 280, 292, INK, 'c');
+    s.mask("box", 86, 380, c);
     char b[72];
     snprintf(b, sizeof b, "Масло %s, %s", Str(oil, 0, "°").s, ready ? "можно" : "рано");
-    s.text("32s", b, 270, 424, c, 'c');
+    s.text("32s", b, 280, 424, c, 'c');
     const Sprint* const r[2] = {&a.s100, &a.s80};
     for (int i = 0; i < 2; ++i) {
         const int y = 202 + i * 110;
-        s.text("74b", Str(r[i]->last, 1).s, 1010, y + 10, INK, 'r');
-        if (r[i]->last.ok) s.text("30m", "с", 1020, y + 10, DIM);
-        s.text("50s", Str(r[i]->best, 1).s, 1200, y + 6, READY, 'r');
-        if (r[i]->best.ok) s.text("26m", "с", 1208, y + 6, DIM);
+        s.text("74b", Str(r[i]->last, 1).s, 925, y + 10, INK, 'r');
+        if (r[i]->last.ok) s.text("30m", "с", 935, y + 10, DIM);
+        s.text("50s", Str(r[i]->best, 1).s, 1095, y + 6, READY, 'r');
+        if (r[i]->best.ok) s.text("26m", "с", 1103, y + 6, DIM);
     }
 }
 
 }   // namespace screen
 
 enum { kPages = 3 };
+enum { kViewX = 66, kViewY = 66, kViewW = 1080, kViewH = 414 };   // часть холста, которую показывает iDrive
 
 inline void buildScene(const App& a, long long ms, int page, Scene& s) {
     s.clear(page);

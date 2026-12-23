@@ -33,9 +33,8 @@ template <class T> struct Place {
     T& operator*() { return *reinterpret_cast<T*>(bytes); }
 };
 
-enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kButtons = 4, kFirstIcon = 31, kFrameModel = 210 };   // NbtSensors.xml
+enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kButtons = 4, kFirstIcon = 31, kIcons = 2, kFrameModel = 210 };   // NbtSensors.xml
 enum { kGridPage = 3 };                                          // сетка: видно, какую часть картинки показывает iDrive
-enum { kCropX = 40, kCropY = 66, kCropW = 1200, kCropH = 414 };  // заголовок рисует сам iDrive
 enum { kDrawEveryMs = 500, kSubscribeAfterMs = 3000, kQuietMs = 60000, kDemoSpeed = 4 };
 
 long long nowMs() { uint64_t n = 0; ClockTime(2, 0, &n); return (long long)(n / 1000000); }
@@ -93,7 +92,7 @@ bool take(int* property, Sample* s) {
 
 // ---- Обмен кадрами ----
 
-struct Frame { volatile int ready; unsigned size; uint8_t png[kCropW * kCropH * 4 + 1000]; };
+struct Frame { volatile int ready; unsigned size; uint8_t png[kViewW * kViewH * 4 + 1000]; };
 Frame g_frame;                    // ready 0: пишет наш поток, 1: показывает iDrive
 volatile int g_stop = 0, g_page = 0, g_visible = 0;
 volatile unsigned g_view = 0;     // растёт при открытии страницы и смене раздела: кадр нужен сразу
@@ -133,19 +132,19 @@ private:
 };
 Place<Demo> g_demo;
 
-void drawGrid(const Pack& p, Canvas& c) {   // координаты внутри нашей картинки 1200x414
+void drawGrid(const Pack& p, Canvas& c) {   // координаты внутри нашей картинки
     memset(c.px, 24, sizeof c.px);
     const Font f = p.font("24m");
     char b[16];
-    for (int x = 0; x <= kCropW; x += 100) {
-        c.line(kCropX + x, kCropY, kCropX + x, kCropY + kCropH, 2, rgb(x % 200 ? 0x606468 : 0x5DB7FF));
+    for (int x = 0; x <= kViewW; x += 100) {
+        c.line(kViewX + x, kViewY, kViewX + x, kViewY + kViewH, 2, rgb(x % 200 ? 0x606468 : 0x5DB7FF));
         snprintf(b, sizeof b, "%d", x);
-        for (int y = 45; y < kCropH; y += 100) f.draw(c, b, kCropX + x + 4, kCropY + y, rgb(0xF3F1EC));
+        for (int y = 45; y < kViewH; y += 100) f.draw(c, b, kViewX + x + 4, kViewY + y, rgb(0xF3F1EC));
     }
-    for (int y = 0; y <= kCropH; y += 50) {
-        c.line(kCropX, kCropY + y, kCropX + kCropW, kCropY + y, 2, rgb(y % 100 ? 0x606468 : 0xFFB23E));
+    for (int y = 0; y <= kViewH; y += 50) {
+        c.line(kViewX, kViewY + y, kViewX + kViewW, kViewY + y, 2, rgb(y % 100 ? 0x606468 : 0xFFB23E));
         snprintf(b, sizeof b, "%d", y);
-        for (int x = 60; x < kCropW; x += 300) f.draw(c, b, kCropX + x, kCropY + y + 22, rgb(0xFFB23E));
+        for (int x = 60; x < kViewW; x += 300) f.draw(c, b, kViewX + x, kViewY + y + 22, rgb(0xFFB23E));
     }
 }
 
@@ -188,7 +187,7 @@ void* worker(void*) {
             shown = scene;
             if (!drawScene(pack, scene, g_canvas)) log("a letter or a picture is missing in assets.bin, page", page);
         }
-        g_frame.size = (unsigned)pngEncode(g_canvas, g_frame.png, sizeof g_frame.png, kCropX, kCropY, kCropW, kCropH);
+        g_frame.size = (unsigned)pngEncode(g_canvas, g_frame.png, sizeof g_frame.png, kViewX, kViewY, kViewW, kViewH);
         view = want;
         drawn = now;
         if (++frames <= 5 || frames % 100 == 0) { log("frame, KB", g_frame.size / 1024); log("  took ms", (long)(nowMs() - now)); }
@@ -216,6 +215,19 @@ void subscribe(bool on) {
     g_subscribed = on;
 }
 
+// Значки первых двух кнопок. Те, что посланы до открытия страницы, iDrive не показал (эмулятор, 24.12.2026), поэтому
+// шлём и при открытии. Остальные два берутся из NbtSensors_Images.zip: смотрим, какой способ сработает.
+void sendIcons() {
+    Pack pack;
+    if (!pack.open(g_assets, g_assetsSize)) return;
+    for (int i = 0; i < kIcons; ++i) {
+        char icon[8];
+        size_t n;
+        snprintf(icon, sizeof icon, "icon%d", i);
+        if (const uint8_t* png = pack.blob(icon, &n)) { const bmw::Image image(png, (unsigned)n); g_app->updateModel(kFirstIcon + i, image); }
+    }
+}
+
 class Ticker : public bmw::Runnable {
 public:
     void run() {
@@ -235,7 +247,7 @@ Place<Ticker> g_ticker;
 bool onFocus(void*, const bmw::Parcel& p) {
     bool on = false;
     p.readBool(on);
-    if (on) ++g_view;
+    if (on) { ++g_view; sendIcons(); }
     g_visible = on;
     log("page focus", on);
     return true;
@@ -273,13 +285,7 @@ bmw::PluginApp* create(bmw::IDispatcher& d, const char* name, const bmw::Bundle&
     log("start", g_app->start());
 
     g_assets = readFile(NBTS_DIR "/assets.bin", &g_assetsSize);
-    Pack pack;
-    if (pack.open(g_assets, g_assetsSize)) for (int i = 0; i < kButtons; ++i) {
-        char icon[8];
-        size_t n;
-        snprintf(icon, sizeof icon, "icon%d", i);
-        if (const uint8_t* png = pack.blob(icon, &n)) { const bmw::Image image(png, (unsigned)n); g_app->updateModel(kFirstIcon + i, image); }
-    }
+    sendIcons();
     g_canvas.backPage = 0;
     (*g_demo).open();
     const int failed = pthread_create(&g_thread, 0, &worker, 0);

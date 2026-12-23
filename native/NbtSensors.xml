@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Страница с боковыми значками, как у штатной "Состояние а/м". Номера уникальны во всём файле. Картинку 210 и значки
-     31..34 шлёт плагин. Свойства картинки: 1 включена, 2 выбирается, 9 ширина, 10 высота, 20 и 21 сдвиг. -->
+     31, 32 шлёт плагин, 33 и 34 лежат в NbtSensors_Images.zip. Свойства картинки: 1 включена, 2 выбирается, 9 ширина, 10 высота, 20 и 21 сдвиг.
+     Свойство страницы 24 = 3: широкий вид, без прошлого меню слева (HmiMain3D, CAbstractHmiState::setProperty). -->
 <pluginApps>
   <pluginApp applicationType="VehicleInformation" applicationWeight="205" text="Датчики">
     <entryButton id="1" action="2" model="3"/>
@@ -19,12 +20,15 @@
       <textIdModel id="14" textId="14" preinst="false"/>
       <raImageModel id="31"/>
       <raImageModel id="32"/>
-      <raImageModel id="33"/>
-      <raImageModel id="34"/>
+      <imageIdModel id="33" imageId="33" preinst="false"/>
+      <imageIdModel id="34" imageId="34" preinst="false"/>
       <raImageModel id="210"/>
     </models>
     <hmiStates>
       <toolbarHmiState id="10" textModel="3" text="Датчики">
+        <properties>
+          <property id="24" value="3"/>
+        </properties>
         <toolbarComponents>
           <button id="41" action="21" tooltipModel="11" imageModel="31"/>
           <button id="42" action="22" tooltipModel="12" imageModel="32"/>
@@ -36,7 +40,7 @@
             <properties>
               <property id="1" value="true"/>
               <property id="2" value="false"/>
-              <property id="9" value="1200"/>
+              <property id="9" value="1080"/>
               <property id="10" value="414"/>
               <property id="20" value="0"/>
               <property id="21" value="0"/>
