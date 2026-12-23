@@ -3,6 +3,7 @@ import pathlib
 import struct
 import sys
 import tempfile
+import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import emulator as e
@@ -54,6 +55,20 @@ with tempfile.TemporaryDirectory() as t:   # папка эмулятора: не
     e.check(t)
     run = t / e.RUNNER / "runs/run-2"
     run.mkdir(parents=True)
-    (run / "serial_com1.log").write_bytes(b"boot\r\nNBT_SENSORS 1 create 0\r\nother\r\nNBT_SENSORS_INSTALL\r\n\xff\xfe\r\n")
-    assert e.our_lines(t) == ["NBT_SENSORS 1 create 0", "NBT_SENSORS_INSTALL"]
+    (run / "serial_com1.log").write_bytes(b"boot\r\n\r\nNBT_SENSORS 1 create 0\r\nother\r\n\xff\xfe last\r\n")
+    (run / "run-info.json").write_text('{"source_ifs": "D:\\\\x\\\\nbt-sensors_coding_12.ifs"}')
+    (run / "original_qnx_hmi.elf").write_bytes(b"x" * 100)
+    (run / "relay").mkdir()
+    (run / "relay/renderer-stderr.log").write_text("gl")
+    (t / e.RUNNER / "viewer-runs/viewer-5").mkdir(parents=True)
+    (t / e.RUNNER / "viewer-runs/viewer-5/verification.json").write_text("{}")
+    other = t / e.RUNNER / "runs/run-3"            # обычный запуск позже нашего: не он нужен
+    other.mkdir()
+    (other / "serial_com1.log").write_text("plain")
+    (other / "run-info.json").write_text('{"source_ifs": "D:/walthread.ifs"}')
+    assert e.last_run(t) == run
+    text = e.report(t, t / "report.zip")
+    assert "NBT_SENSORS 1 create 0" in text and text.rstrip().endswith("last") and "\n\n\n" not in text
+    with zipfile.ZipFile(t / "report.zip") as z:   # прошивку (.elf) в отчёт не кладём
+        assert sorted(z.namelist()) == ["run-2/relay/renderer-stderr.log", "run-2/run-info.json", "run-2/serial_com1.log", "viewer-5/verification.json"]
 print("emulator: all passed")

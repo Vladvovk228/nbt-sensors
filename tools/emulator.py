@@ -1,12 +1,13 @@
 """Запускает эмулятор NBT с нашим плагином. Папку эмулятора не меняет: собирает копию прошивки в build/emulator.
 
   py -3 tools\\emulator.py [папка эмулятора]           по умолчанию BMW-NBT-Emulator рядом с nbt-sensors
-  py -3 tools\\emulator.py [папка эмулятора] --log     что написал плагин при последнем запуске
+  py -3 tools\\emulator.py [папка эмулятора] --log     журналы последнего запуска
 
 Образ прошивки собирает и запускает сам эмулятор (tools/repack_nbt_ifs.py и viewer.py); его лицензия запрещает
 распространять изменения, поэтому полученный образ никуда не выкладывать. Как вставить плагин в сценарий запуска,
 известно из nbt-aacp (scripts/emulator.py).
 """
+import json
 import pathlib
 import struct
 import subprocess
@@ -114,11 +115,29 @@ def start(emulator, image):
     stop("эмулятор сразу закрылся:\n" + (image.parent / "viewer.log").read_text(errors="replace")[-2000:])
 
 
-def our_lines(emulator):
-    logs = sorted((emulator / RUNNER / "runs").glob("run-*/serial_com1.log"), key=lambda p: p.stat().st_mtime)
-    if not logs:
-        stop("журнала ещё нет: эмулятор с плагином не запускался")
-    return [l.strip() for l in logs[-1].read_text(encoding="utf-8", errors="replace").splitlines() if "NBT_SENSORS" in l]
+def last_run(emulator):
+    """Последний запуск именно с нашим образом."""
+    for run in sorted((emulator / RUNNER / "runs").glob("run-*"), reverse=True):
+        info = run / "run-info.json"
+        if info.is_file() and "nbt-sensors" in json.loads(info.read_text(encoding="utf-8")).get("source_ifs", ""):
+            return run
+    stop("эмулятор с плагином ещё не запускался")
+
+
+def report(emulator, target):
+    """Журналы последнего запуска в zip (без прошивки); возвращает, что показать на экране."""
+    run = last_run(emulator)
+    viewers = sorted((emulator / RUNNER / "viewer-runs").glob("viewer-*"))
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder in (run, *viewers[-1:]):
+            for f in sorted(folder.rglob("*")):
+                if f.is_file() and f.suffix != ".elf" and f.stat().st_size < 5_000_000:
+                    z.write(f, folder.name + "/" + f.relative_to(folder).as_posix())
+    serial = run / "serial_com1.log"
+    lines = [l.rstrip() for l in serial.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()] if serial.is_file() else []
+    ours = [l for l in lines if "NBT_SENSORS" in l]
+    return "Плагин написал:\n%s\n\nКонец журнала загрузки (всего строк: %d):\n%s" % (
+        "\n".join(ours) or "  ничего", len(lines), "\n".join(lines[-45:]))
 
 
 def main():
@@ -126,7 +145,10 @@ def main():
     emulator = pathlib.Path(names[0] if names else ROOT.parent / "BMW-NBT-Emulator").resolve()
     check(emulator)
     if "--log" in sys.argv:
-        print("\n".join(our_lines(emulator)) or "плагин ничего не написал")
+        target = ROOT / "build" / "emulator" / "report.zip"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        print(report(emulator, target))
+        print("\nВсе журналы: %s" % target)
         return
     sys.path.insert(0, str(emulator / RUNNER))
     from webui import current
