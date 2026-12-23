@@ -41,10 +41,21 @@ const MASKS = {   // белым по чёрному; место на экран�
       return btoa(o);
     }, [png, W, H, K]), 'base64');
   };
+  // Сжатие фона, см. core/pack.hpp: разности с точкой слева, затем пробеги нулей
+  const pack = (rgb, w) => {
+    const d = Buffer.from(rgb.map((v, i) => i % (w * 3) < 3 ? v : v - rgb[i - 3] & 255)), o = [];
+    for (let i = 0; i < d.length;) {
+      let n = 1; const z = d[i] === 0;
+      while (n < 128 && i + n < d.length && (d[i + n] === 0) === z) n++;
+      if (z) o.push(n - 1); else o.push(n + 127, ...d.subarray(i, i + n));
+      i += n;
+    }
+    return Buffer.from(o);
+  };
   const grey = rgb => Buffer.from(Array.from({ length: rgb.length / 3 }, (_, i) => rgb[i * 3]));
   const out = [];
   background(true);
-  for (const [i, s] of ['overview', 'temps', 'sprint'].entries()) { await svg(big, screens[s](empty), W, H); out.push([`bg${i}`, 1, W, H, await smooth()]); }
+  for (const [i, s] of ['overview', 'temps', 'sprint'].entries()) { await svg(big, screens[s](empty), W, H); out.push([`bg${i}`, 1, W, H, pack(await smooth(), W)]); }
   background(false);
   for (const [n, [w, h, s]] of Object.entries(MASKS)) { await svg(p, s, w, h); const m = grey(await pixels(w, h)); for (const k of n === 'wheel' ? [0, 1, 2, 3] : ['']) out.push([n + k, 2, w, h, m]); }
   // Значки боковой панели: белые на прозрачном, готовые PNG

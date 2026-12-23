@@ -16,6 +16,8 @@ class Canvas {
 public:
     enum { W = 1280, H = 480 };
     uint8_t px[W * H * 3];
+    uint8_t back[W * H * 3];   // распакованный фон, чтобы не распаковывать его на каждый кадр
+    int backPage;              // чей он, от 1; 0: пусто
 
     // Маска прозрачности w x h, закрашенная одним цветом
     void mask(const uint8_t* m, int w, int h, int x, int y, Rgb c) {

@@ -1,6 +1,6 @@
 // Файл ресурсов (design/pack.js): фоны, маски, шрифты. Проверяется целиком при открытии, дальше читается без проверок.
 //   "NBTS", число записей; запись 36 байт: имя[16], вид, ширина, высота, смещение, длина. Числа little-endian.
-//   вид 1: RGB; 2: маска; 3: шрифт = число букв, по 20 байт на букву (код, шаг*64, слева, сверху, w, h, 0, смещение), маски;
+//   вид 1: RGB, сжатый: разности с точкой слева, байт c < 128: c + 1 нулей, иначе c - 127 байт как есть; 2: маска; 3: шрифт = число букв, по 20 байт на букву (код, шаг*64, слева, сверху, w, h, 0, смещение), маски;
 //   вид 4: файл как есть
 #ifndef NBTS_PACK_HPP
 #define NBTS_PACK_HPP
@@ -70,13 +70,27 @@ public:
             const uint8_t* e = p + 8 + i * 36;
             const uint32_t t = u32At(e + 16), w = u32At(e + 20), h = u32At(e + 24), off = u32At(e + 28), len = u32At(e + 32);
             if (e[15] || off > size || len > size - off || w > 4096 || h > 4096) return false;
-            if (t == 3 ? !fontOk(p + off, len) : t != 4 && ((t != 1 && t != 2) || len != w * h * (t == 1 ? 3 : 1))) return false;
+            if (t < 1 || t > 4 || (t == 1 && !packedOk(p + off, len, w * h * 3)) || (t == 2 && len != w * h) || (t == 3 && !fontOk(p + off, len))) return false;
         }
         p_ = p; n_ = n;
         return true;
     }
-    const uint8_t* image(const char* name, uint32_t type, int* w, int* h) const {
-        const uint8_t* e = find(name, type);
+    // Картинка w x h в out (w * h * 3 байт). false: такой нет
+    bool unpack(const char* name, int w, int h, uint8_t* out) const {
+        const uint8_t* e = find(name, 1);
+        if (!e || (int)u32At(e + 20) != w || (int)u32At(e + 24) != h) return false;
+        const uint8_t *p = p_ + u32At(e + 28), *end = p + u32At(e + 32);
+        uint8_t* o = out;
+        while (p < end) {
+            const int c = *p++, n = c < 128 ? c + 1 : c - 127;
+            if (c < 128) memset(o, 0, n); else { memcpy(o, p, n); p += n; }
+            o += n;
+        }
+        for (int y = 0; y < h; ++y, out += w * 3) for (int x = 3; x < w * 3; ++x) out[x] = (uint8_t)(out[x] + out[x - 3]);
+        return true;
+    }
+    const uint8_t* mask(const char* name, int* w, int* h) const {
+        const uint8_t* e = find(name, 2);
         if (!e) return 0;
         *w = u32At(e + 20); *h = u32At(e + 24);
         return p_ + u32At(e + 28);
@@ -93,6 +107,16 @@ public:
     }
 
 private:
+    static bool packedOk(const uint8_t* p, uint32_t len, uint32_t size) {   // распакуется ровно в size байт
+        uint32_t at = 0;
+        for (uint32_t i = 0; i < len;) {
+            const uint32_t c = p[i++], n = c < 128 ? c + 1 : c - 127;
+            if (c >= 128) { if (n > len - i) return false; i += n; }
+            if (n > size - at) return false;
+            at += n;
+        }
+        return at == size;
+    }
     static bool fontOk(const uint8_t* f, uint32_t len) {
         if (len < 4) return false;
         const uint32_t n = u32At(f);

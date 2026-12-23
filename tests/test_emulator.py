@@ -1,4 +1,6 @@
 """Правка сценария запуска эмулятора: python3 tests/test_emulator.py. Сам образ прошивки здесь не нужен."""
+import hashlib
+import json
 import pathlib
 import struct
 import sys
@@ -39,6 +41,10 @@ assert fails(a + b + b + c)             # или она не одна
 assert fails(a + struct.pack("<HH", 2, 0) + b)                          # испорченный сценарий
 assert fails(a + b[:-8])
 
+# образ в памяти начинается с 2 МБ и обязан кончиться до 256 МБ, иначе ядро QNX падает при запуске
+LIMIT = 254 * 1048576
+assert e.fits(LIMIT - 1_000_000) and not e.fits(LIMIT) and not e.fits(268203112) and e.fits(262169372)
+
 with tempfile.TemporaryDirectory() as t:   # папка эмулятора: нет, неполная, заглушка Git LFS
     t = pathlib.Path(t)
     for step in range(3):
@@ -71,4 +77,18 @@ with tempfile.TemporaryDirectory() as t:   # папка эмулятора: не
     assert "NBT_SENSORS 1 create 0" in text and text.rstrip().endswith("last") and "\n\n\n" not in text
     with zipfile.ZipFile(t / "report.zip") as z:   # прошивку (.elf) в отчёт не кладём
         assert sorted(z.namelist()) == ["run-2/relay/renderer-stderr.log", "run-2/run-info.json", "run-2/serial_com1.log", "viewer-5/verification.json"]
+    # уборка: только копии с нашим плагином, чужое не трогаем
+    coding, cache = t / "outputs/coding-build", t / e.RUNNER / "boot-cache"
+    coding.mkdir(parents=True)
+    cache.mkdir(parents=True)
+    keep = []
+    for name, body, ours in (("nbt-sensors_coding_1", b"our", True), ("walthread_native_coding_2", b"their", False)):
+        files = [coding / (name + ".ifs"), coding / (name + ".manifest.json"), cache / (name[-1] + ".elf"), cache / (name[-1] + ".json")]
+        for f in files:
+            f.write_bytes(body)
+        files[3].write_text(json.dumps({"identity": {"source": hashlib.sha256(body).hexdigest()}}))
+        keep += [] if ours else files
+    (cache / "broken.json").write_text("{")
+    e.clean(t)
+    assert sorted(p for d in (coding, cache) for p in d.iterdir()) == sorted(keep + [cache / "broken.json"])
 print("emulator: all passed")

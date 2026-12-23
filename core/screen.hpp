@@ -178,9 +178,12 @@ inline bool drawScene(const Pack& p, const Scene& s, Canvas& c) {
     char name[8];
     int w, h;
     snprintf(name, sizeof name, "bg%d", s.page);
-    const uint8_t* bg = p.image(name, 1, &w, &h);
-    if (!bg || w != Canvas::W || h != Canvas::H) return false;
-    memcpy(c.px, bg, sizeof c.px);
+    if (c.backPage != s.page + 1) {
+        c.backPage = 0;
+        if (!p.unpack(name, Canvas::W, Canvas::H, c.back)) return false;
+        c.backPage = s.page + 1;
+    }
+    memcpy(c.px, c.back, sizeof c.px);
     bool ok = true;
     for (int i = 0; i < s.n; ++i) {
         const Item& t = s.it[i];
@@ -190,7 +193,7 @@ inline bool drawScene(const Pack& p, const Scene& s, Canvas& c) {
             ok = ok && f.ok() && f.has(t.s);
             f.draw(c, t.s, t.x, (int)t.y, col, t.align);
         } else if (t.kind == Item::kMask) {
-            const uint8_t* m = p.image(t.s, 2, &w, &h);
+            const uint8_t* m = p.mask(t.s, &w, &h);
             if (m) c.mask(m, w, h, (int)t.x, (int)t.y, col); else ok = false;
         } else if (t.kind == Item::kPill) c.pill(t.x, t.y, t.w, t.h, col);
         else c.line(t.x, t.y, t.w, t.h, t.align, col);

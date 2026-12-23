@@ -49,7 +49,7 @@ struct Out {
     void i16(int x) { v.push_back(x & 255); v.push_back((x >> 8) & 255); }
     void name(const char* s) { char b[16] = {0}; strncpy(b, s, 15); v.insert(v.end(), b, b + 16); }
 };
-// Ресурсы: картинка 1x1 и шрифт из двух букв: "1" шириной 4 (шаг 6) и "м" шириной 5 (шаг 7.5)
+// Ресурсы: сжатая картинка 3x2, значок и шрифт из двух букв: "1" шириной 4 (шаг 6) и "м" шириной 5 (шаг 7.5)
 static std::vector<uint8_t> samplePack() {
     Out f;
     f.u32(2);
@@ -60,10 +60,12 @@ static std::vector<uint8_t> samplePack() {
     o.v.insert(o.v.end(), (const uint8_t*)"NBTS", (const uint8_t*)"NBTS" + 4);
     o.u32(3);
     const uint32_t base = 8 + 3 * 36;
-    o.name("bg"); o.u32(1); o.u32(1); o.u32(1); o.u32(base); o.u32(3);
-    o.name("f"); o.u32(3); o.u32(0); o.u32(0); o.u32(base + 3); o.u32(f.v.size());
+    // строка 1: 7,8,9 три раза; строка 2: 0,0,0 1,1,1 1,1,0 (разности с точкой слева)
+    static const uint8_t bg[] = {130, 7, 8, 9, 8, 130, 1, 1, 1, 1, 128, 255};
+    o.name("bg"); o.u32(1); o.u32(3); o.u32(2); o.u32(base); o.u32(sizeof bg);
+    o.name("f"); o.u32(3); o.u32(0); o.u32(0); o.u32(base + sizeof bg); o.u32(f.v.size());
     o.name("icon"); o.u32(4); o.u32(0); o.u32(0); o.u32(base); o.u32(2);
-    o.v.push_back(7); o.v.push_back(8); o.v.push_back(9);
+    o.v.insert(o.v.end(), bg, bg + sizeof bg);
     o.v.insert(o.v.end(), f.v.begin(), f.v.end());
     return o.v;
 }
@@ -72,13 +74,15 @@ static void pack() {
     std::vector<uint8_t> b = samplePack();
     Pack p;
     CHECK(p.open(&b[0], b.size()));
+    static const uint8_t want[] = {7, 8, 9, 7, 8, 9, 7, 8, 9, 0, 0, 0, 1, 1, 1, 1, 1, 0};
+    uint8_t got[19] = {0};
+    CHECK(p.unpack("bg", 3, 2, got) && !memcmp(got, want, 18) && got[18] == 0);
+    CHECK(!p.unpack("bg", 2, 3, got) && !p.unpack("none", 3, 2, got) && !p.unpack("icon", 3, 2, got));
     int w = 0, h = 0;
-    const uint8_t* q = p.image("bg", 1, &w, &h);
-    CHECK(q && w == 1 && h == 1 && q[2] == 9);
-    CHECK(!p.image("bg", 2, &w, &h) && !p.image("none", 1, &w, &h));
+    CHECK(!p.mask("bg", &w, &h) && !p.mask("none", &w, &h));
     CHECK(p.font("f").ok() && !p.font("bg").ok() && !p.font("none").ok());
     size_t len = 0;
-    CHECK(p.blob("icon", &len) && len == 2 && p.blob("icon", &len)[1] == 8 && !p.blob("bg", &len));
+    CHECK(p.blob("icon", &len) && len == 2 && p.blob("icon", &len)[1] == 7 && !p.blob("bg", &len));
     // битый файл отвергается, а не читается за границей
     int accepted = 0;
     for (size_t n = 0; n < b.size(); ++n) { std::vector<uint8_t> t(b.begin(), b.begin() + n); Pack x; accepted += x.open(n ? &t[0] : 0, n); }
@@ -86,7 +90,7 @@ static void pack() {
     for (size_t i = 0; i < b.size(); ++i) for (int v = 0; v < 2; ++v) {
         std::vector<uint8_t> t = b; t[i] = v ? 255 : 128;
         Pack x;
-        if (x.open(&t[0], t.size())) { x.font("f").draw(c, "1м1", 10, 40, rgb(0xFFFFFF)); x.image("bg", 1, &w, &h); }
+        if (x.open(&t[0], t.size())) { x.font("f").draw(c, "1м1", 10, 40, rgb(0xFFFFFF)); x.unpack("bg", 3, 2, got); }
     }
 }
 

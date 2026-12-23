@@ -280,6 +280,7 @@ bmw::PluginApp* create(bmw::IDispatcher& d, const char* name, const bmw::Bundle&
         snprintf(icon, sizeof icon, "icon%d", i);
         if (const uint8_t* png = pack.blob(icon, &n)) { const bmw::Image image(png, (unsigned)n); g_app->updateModel(kFirstIcon + i, image); }
     }
+    g_canvas.backPage = 0;
     (*g_demo).open();
     const int failed = pthread_create(&g_thread, 0, &worker, 0);
     g_threadRuns = !failed;

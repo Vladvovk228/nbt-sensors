@@ -1,4 +1,4 @@
-"""Запускает эмулятор NBT с нашим плагином. Папку эмулятора не меняет: собирает копию прошивки в build/emulator.
+"""Запускает эмулятор NBT с нашим плагином. Прошивку эмулятора не меняет: собирает её копию в build/emulator.
 
   py -3 tools\\emulator.py [папка эмулятора]           по умолчанию BMW-NBT-Emulator рядом с nbt-sensors
   py -3 tools\\emulator.py [папка эмулятора] --log     журналы последнего запуска
@@ -7,6 +7,7 @@
 распространять изменения, поэтому полученный образ никуда не выкладывать. Как вставить плагин в сценарий запуска,
 известно из nbt-aacp (scripts/emulator.py).
 """
+import hashlib
 import json
 import pathlib
 import struct
@@ -71,6 +72,12 @@ def check(emulator):
         stop("образ прошивки не скачан, запустите tools\\setup-emulator.cmd с этой папкой")
 
 
+def fits(size):
+    # ELF эмулятора кладёт прошивку с адреса 2 МБ. Если она пересечёт 256 МБ, ядро QNX падает сразу при запуске
+    # (проверено 24.12.2026: 257.8 МБ). Запас: эмулятор сам дописывает до 0.2 МБ кодировки.
+    return 0x200000 + size + 300_000 < 0x10000000
+
+
 def build(emulator, folder):
     sys.path.insert(0, str(emulator / "tools"))
     from inspect_nbt_ifs import find_imagefs
@@ -88,7 +95,26 @@ def build(emulator, folder):
     image.unlink(missing_ok=True)
     repack(source, image, {"proc/boot/.startupscript": script},
            {INSIDE.lstrip("/") + "/" + f: folder / f for f in (*FILES, *BIG)}, add_mode=0o755)
+    if not fits(image.stat().st_size):
+        stop("прошивка с плагином получилась слишком большой: %.1f МБ" % (image.stat().st_size / 1048576))
     return image
+
+
+def clean(emulator):
+    """Убирает копии прошлых версий с нашим плагином: эмулятор хранит по две на каждую, по 250 МБ."""
+    ours = list((emulator / "outputs/coding-build").glob("nbt-sensors_coding_*.ifs"))
+    hashes = {hashlib.sha256(f.read_bytes()).hexdigest() for f in ours}
+    for info in (emulator / RUNNER / "boot-cache").glob("*.json"):
+        try:
+            source = json.loads(info.read_text(encoding="utf-8"))["identity"]["source"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if source in hashes:
+            info.with_suffix(".elf").unlink(missing_ok=True)
+            info.unlink()
+    for f in ours:
+        f.with_suffix(".manifest.json").unlink(missing_ok=True)
+        f.unlink()
 
 
 # просмотрщик эмулятора с нашим образом вместо его собственного
@@ -155,6 +181,7 @@ def main():
     if current()[0]:
         stop("эмулятор уже работает: закройте его окно и запустите ещё раз")
     print("Собираю копию прошивки с плагином, около минуты...", flush=True)
+    clean(emulator)
     image = build(emulator, ROOT / "build" / "emulator")
     start(emulator, image)
     print("Эмулятор запущен. Плагин появится в iDrive примерно через 2 минуты после старта:")
