@@ -64,8 +64,9 @@ public:
         aliveMs_ = ms;
     }
 
+    bool alive(long long nowMs) const { return aliveMs_ >= 0 && nowMs - aliveMs_ <= kSourceLostMs; }
     Value get(int id, long long nowMs) const {
-        if (id < 0 || id >= kIdCount || aliveMs_ < 0 || nowMs - aliveMs_ > kSourceLostMs) return Value();
+        if (id < 0 || id >= kIdCount || !alive(nowMs)) return Value();
         return val_[id];
     }
 
@@ -121,19 +122,6 @@ inline char gearLetter(const Value& g) {
     const int x = (int)g.v;
     return x == 1 ? 'N' : x == 2 ? 'R' : x == 3 ? 'P' : x >= 5 ? 'D' : '-';
 }
-
-// Цвет показателя с гистерезисом, чтобы на границе он не мигал.
-enum Level { kUnknown, kCold, kNormal, kHot };
-struct Thermo {
-    double coldBelow, hotAbove, hyst;
-    Level level;
-    Thermo(double c, double h) : coldBelow(c), hotAbove(h), hyst(2), level(kUnknown) {}
-    Level update(const Value& t) {
-        if (!t.ok) return level = kUnknown;
-        const double c = coldBelow + (level == kCold ? hyst : 0), h = hotAbove - (level == kHot ? hyst : 0);
-        return level = t.v < c ? kCold : t.v > h ? kHot : kNormal;
-    }
-};
 
 }   // namespace nbts
 #endif

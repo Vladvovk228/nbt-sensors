@@ -1,10 +1,8 @@
 #include "../core/telemetry.hpp"
 #include "../core/trip.hpp"
 #include "../core/tyres.hpp"
-#include <math.h>
+#include "check.hpp"
 using namespace nbts;
-static int bad = 0;
-#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); ++bad; } } while (0)
 static bool near(double a, double b, double e) { return fabs(a - b) <= e; }
 
 int main() {
@@ -110,18 +108,6 @@ int main() {
         t.onJson("{\"fl\":2.5}");
         CHECK(t.state(kFL) == Tyres::kOk && !t.w[kFL].cold().ok && t.state(kFR) == Tyres::kNoData);
     }
-    {   // гистерезис
-        Thermo o(70, 125);
-        Value v;
-        CHECK(o.update(v) == kUnknown);
-        v.set(69); CHECK(o.update(v) == kCold);
-        v.set(71); CHECK(o.update(v) == kCold);
-        v.set(72); CHECK(o.update(v) == kNormal);
-        v.set(69.9); CHECK(o.update(v) == kCold);
-        v.set(126); CHECK(o.update(v) == kHot);
-        v.set(124); CHECK(o.update(v) == kHot);
-        v.set(122); CHECK(o.update(v) == kNormal);
-    }
-    printf(bad ? "%d failed\n" : "all passed\n", bad);
+    printf(bad ? "%d failed\n" : "telemetry: all passed\n", bad);
     return bad != 0;
 }
