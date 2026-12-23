@@ -9,12 +9,14 @@ const root = path.join(__dirname, '..');
 const data = s => JSON.parse(execFileSync(path.join(root, 'build/replay'), [path.join(root, 'build/synthetic.log'), '--json', String(s)]));
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
-  for (const [file, scr, sec] of [['1-cold', 'overview', 180], ['2-ready', 'overview', 735], ['3-temps', 'temps', 800], ['4-sprint', 'sprint', 725]]) {
-    await p.setContent(`<html lang="ru"><style>${css}</style><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${screens[scr](data(sec))}</svg>`);
+  const low = d => { Object.assign(d.tyres[0], { bar: 1.4, state: 3 }); Object.assign(d.tyres[3], { bar: 2.6, state: 1 }); return d; };   // пример: спущено колесо
+  for (const [file, scr, sec, fix = d => d] of [['3d-cold', 'overview3d', 180], ['3d-ready', 'overview3d', 735], ['3d-low', 'overview3d', 735, low], ['2d-low', 'overview2d', 735, low], ['2d-cold', 'overview2d', 180], ['2d-ready', 'overview2d', 735], ['temps', 'temps', 800], ['sprint', 'sprint', 725]]) {
+    if (file.startsWith('3d') && !fs.existsSync(path.join(root, 'local/layers/car.png'))) { console.log(file, 'skipped: no photo layers in local/layers'); continue; }
+    await p.setContent(`<html lang="ru"><style>${css}</style><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${screens[scr](fix(data(sec)))}</svg>`);
     await p.evaluate(() => document.fonts.ready);
     const out = await p.evaluate(w => [...document.querySelectorAll('text')].filter(t => { const r = t.getBoundingClientRect(); return r.left < 20 || r.right > w - 20 || r.bottom > 478; }).map(t => t.textContent), W);
     if (out.length) console.log(file, 'text near the edge:', out);
-    await p.screenshot({ path: path.join(__dirname, 'screens', file + '.png') });
+    await p.screenshot({ path: path.join(__dirname, file.startsWith('3d') ? '../local' : 'screens', file + '.png') });
   }
   await b.close();
 })();
