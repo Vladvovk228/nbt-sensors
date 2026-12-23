@@ -1,0 +1,144 @@
+"""Запускает эмулятор NBT с нашим плагином. Папку эмулятора не меняет: собирает копию прошивки в build/emulator.
+
+  py -3 tools\\emulator.py [папка эмулятора]           по умолчанию BMW-NBT-Emulator рядом с nbt-sensors
+  py -3 tools\\emulator.py [папка эмулятора] --log     что написал плагин при последнем запуске
+
+Образ прошивки собирает и запускает сам эмулятор (tools/repack_nbt_ifs.py и viewer.py); его лицензия запрещает
+распространять изменения, поэтому полученный образ никуда не выкладывать. Как вставить плагин в сценарий запуска,
+известно из nbt-aacp (scripts/emulator.py).
+"""
+import pathlib
+import struct
+import subprocess
+import sys
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+IMAGE = "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs"
+RUNNER = "work/graphics-port/hmi-runner"
+DIST = ROOT / "dist/nbt-sensors-emulator.zip"
+FILES = ("libNbtSensors.so", "NbtSensors.manifest", "NbtSensors.xml", "NbtSensors_Texts.zip", "NbtSensors_Images.zip")
+BIG = {"assets.bin": "/var/opt/hmi/data/rw/Plugins/NbtSensors/assets.bin", "demo.log": "/fs/ram3/nbt-sensors-demo.log"}
+INSIDE = "/boot/nbts"
+ANCHOR = b"echo HMI_ORIGINAL_RUN_TEST;"   # в записи сценария, которая запускает iDrive
+
+
+def stop(text):
+    raise SystemExit("emulator: " + text)
+
+
+def install_commands():
+    folder = "/var/opt/hmi/data/rw/Plugins/NbtSensors"
+    return ("echo NBT_SENSORS_INSTALL; /boot/bin/mkdir -p %s /fs/sda1/ram3; /boot/bin/ln -sP /fs/sda1/ram3 /fs/ram3; "
+            # журнал плагина сразу в журнал эмулятора
+            "/boot/bin/ln -sP /dev/ser1 /fs/ram3/nbt-sensors.log; /boot/bin/cp %s %s/; %s /boot/bin/ls -l %s; "
+            % (folder, " ".join(INSIDE + "/" + f for f in FILES), folder,
+               " ".join("/boot/bin/ln -sP %s/%s %s;" % (INSIDE, f, to) for f, to in BIG.items()), folder)).encode("ascii")
+
+
+def patch_startup(data):
+    """Сценарий запуска: записи (длина u16, ...). В ту, что запускает iDrive, добавляет установку плагина."""
+    out, at, done = bytearray(), 0, 0
+    while at + 4 <= len(data):
+        size = struct.unpack_from("<H", data, at)[0]
+        if not size:
+            break
+        if size < 4 or at + size > len(data):
+            stop("сценарий запуска прошивки не читается")
+        record = data[at:at + size]
+        at += size
+        if ANCHOR in record:
+            if record.count(ANCHOR) != 1 or b"NBT_SENSORS_INSTALL" in record:
+                stop("в прошивке уже есть плагин или она другая")
+            record = bytearray(record.replace(ANCHOR, install_commands() + ANCHOR))
+            record += b"\0" * (-len(record) % 4)
+            if len(record) > 0xffff:
+                stop("запись запуска слишком длинная")
+            struct.pack_into("<H", record, 0, len(record))
+            done += 1
+        out += record
+    if done != 1:
+        stop("не нашёл, где в прошивке запускается iDrive")
+    return bytes(out + data[at:])
+
+
+def check(emulator):
+    for path in (IMAGE, "tools/repack_nbt_ifs.py", RUNNER + "/viewer.py"):
+        if not (emulator / path).is_file():
+            stop("в папке %s нет %s. Это папка BMW-NBT-Emulator?" % (emulator, path))
+    if (emulator / IMAGE).stat().st_size < 1_000_000:
+        stop("образ прошивки не скачан, запустите tools\\setup-emulator.cmd с этой папкой")
+
+
+def build(emulator, folder):
+    sys.path.insert(0, str(emulator / "tools"))
+    from inspect_nbt_ifs import find_imagefs
+    from repack_nbt_ifs import repack
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(DIST) as z:
+        z.extractall(folder)
+    source = emulator / IMAGE
+    data = source.read_bytes()
+    entry = next(e for e in find_imagefs(data)["entries"] if e["path"] == "proc/boot/.startupscript")
+    at = entry["absolute_offset"]
+    script = folder / "startupscript.bin"
+    script.write_bytes(patch_startup(data[at:at + entry["size"]]))
+    image = folder / "nbt-sensors.ifs"
+    image.unlink(missing_ok=True)
+    repack(source, image, {"proc/boot/.startupscript": script},
+           {INSIDE.lstrip("/") + "/" + f: folder / f for f in (*FILES, *BIG)}, add_mode=0o755)
+    return image
+
+
+# просмотрщик эмулятора с нашим образом вместо его собственного
+VIEWER = """
+import pathlib, sys
+runner, image = sys.argv[1:3]
+sys.path[:0] = [runner, str(pathlib.Path(runner).parent / "native-controls")]
+import viewer
+viewer.NATIVE_IFS = pathlib.Path(image)
+sys.argv = [viewer.__file__, "--native"]
+viewer.main()
+"""
+
+
+def start(emulator, image):
+    runner = emulator / RUNNER
+    with open(image.parent / "viewer.log", "w") as log:
+        p = subprocess.Popen([sys.executable, "-c", VIEWER, str(runner), str(image)], cwd=emulator, stdin=subprocess.DEVNULL,
+                             stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        p.wait(6)
+    except subprocess.TimeoutExpired:
+        return
+    stop("эмулятор сразу закрылся:\n" + (image.parent / "viewer.log").read_text(errors="replace")[-2000:])
+
+
+def our_lines(emulator):
+    logs = sorted((emulator / RUNNER / "runs").glob("run-*/serial_com1.log"), key=lambda p: p.stat().st_mtime)
+    if not logs:
+        stop("журнала ещё нет: эмулятор с плагином не запускался")
+    return [l.strip() for l in logs[-1].read_text(encoding="utf-8", errors="replace").splitlines() if "NBT_SENSORS" in l]
+
+
+def main():
+    names = [a for a in sys.argv[1:] if a != "--log"]
+    emulator = pathlib.Path(names[0] if names else ROOT.parent / "BMW-NBT-Emulator").resolve()
+    check(emulator)
+    if "--log" in sys.argv:
+        print("\n".join(our_lines(emulator)) or "плагин ничего не написал")
+        return
+    sys.path.insert(0, str(emulator / RUNNER))
+    from webui import current
+    if current()[0]:
+        stop("эмулятор уже работает: закройте его окно и запустите ещё раз")
+    print("Собираю копию прошивки с плагином, около минуты...", flush=True)
+    image = build(emulator, ROOT / "build" / "emulator")
+    start(emulator, image)
+    print("Эмулятор запущен. Плагин появится в iDrive примерно через 2 минуты после старта:")
+    print("  Информация об а/м (Vehicle information) > Датчики (Sensors)")
+    print("Если его там нет:  py -3 tools\\emulator.py --log")
+
+
+if __name__ == "__main__":
+    main()

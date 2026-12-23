@@ -47,6 +47,16 @@ const MASKS = {   // белым по чёрному; место на экран�
   for (const [i, s] of ['overview', 'temps', 'sprint'].entries()) { await svg(big, screens[s](empty), W, H); out.push([`bg${i}`, 1, W, H, await smooth()]); }
   background(false);
   for (const [n, [w, h, s]] of Object.entries(MASKS)) { await svg(p, s, w, h); const m = grey(await pixels(w, h)); for (const k of n === 'wheel' ? [0, 1, 2, 3] : ['']) out.push([n + k, 2, w, h, m]); }
+  // Значки боковой панели: белые на прозрачном, готовые PNG
+  const icon = s => `<g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${s}</g>`;
+  for (const [i, s] of [
+    '<path d="M8 34V27L13 25L18 15H38L43 25L48 27V34H43M35 34H21M13 34H8"/><circle cx="17" cy="35" r="4.5"/><circle cx="39" cy="35" r="4.5"/><path d="M15 25H41"/>',
+    '<path d="M23 32V12a5 5 0 0 1 10 0V32a9 9 0 1 1 -10 0Z"/><path d="M28 20V38" stroke-width="5"/><path d="M39 14H45M39 21H45M39 28H45"/>',
+    '<circle cx="28" cy="32" r="15"/><path d="M28 32L35 24M24 9H32M28 9V17M40 18L43 15"/>',
+    '<path d="M10 12H46V44H10ZM10 28H46M22 12V44M34 12V44"/>'].entries()) {
+    await svg(p, icon(s), 56, 56); await p.addStyleTag({ content: 'body{background:none!important}' });
+    out.push([`icon${i}`, 4, 0, 0, await p.screenshot({ clip: { x: 0, y: 0, width: 56, height: 56 }, omitBackground: true })]);
+  }
   for (const [n, set] of Object.entries(FONTS)) {
     const size = parseInt(n), w = WEIGHT[n.at(-1)], chars = [...new Set(set)], g = [], bits = []; let off = 0;
     const cw = Math.ceil(size * 1.3), ch = Math.ceil(size * 1.5), base = Math.ceil(size * 1.1), pad = Math.ceil(size * .15);

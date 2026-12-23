@@ -11,8 +11,8 @@ class PngWriter {
 public:
     PngWriter(uint8_t* out, size_t cap) : o_(out), cap_(cap), n_(0), bits_(0), nb_(0), full_(false) { codes(); }
 
-    size_t write(const Canvas& c) {
-        enum { W = Canvas::W, H = Canvas::H, ROW = W * 3 + 1 };
+    size_t write(const Canvas& c, int X, int Y, int W, int H) {
+        const int ROW = W * 3 + 1;
         static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
         for (int i = 0; i < 8; ++i) byte(sig[i]);
         size_t at = begin("IHDR");
@@ -21,16 +21,16 @@ public:
         at = begin("IDAT");
         byte(0x78); byte(0x01);
         put(1, 1); put(1, 2);   // один последний блок, постоянные коды
-        static uint8_t win[2][ROW];   // прошлая и текущая строка после фильтра
+        static uint8_t win[2][Canvas::W * 3 + 1];   // прошлая и текущая строка после фильтра
         uint32_t a = 1, b = 0;
         memset(win, 0, sizeof win);
         for (int y = 0; y < H && !full_; ++y) {
             uint8_t *cur = win[y & 1], *old = win[~y & 1];
-            filter(c, y, cur);
+            filter(c, X, Y + y, W * 3, y > 0, cur);
             for (int i = 0; i < ROW; ++i) { a += cur[i]; b += a; if (i % 2048 == 2047) { a %= 65521; b %= 65521; } }
             a %= 65521; b %= 65521;
             for (int i = 0; i < ROW;) {
-                static const int dist[3] = {1, 3, ROW};
+                const int dist[3] = {1, 3, ROW};
                 int best = 0, bd = 0;
                 for (int k = 0; k < 3 && best < 258; ++k) {
                     const int d = dist[k];
@@ -67,9 +67,8 @@ private:
         be(~crc);
     }
     static int mag(uint8_t v) { return v < 128 ? v : 256 - v; }
-    static void filter(const Canvas& c, int y, uint8_t* o) {   // Sub или Up, что ближе к нулю
-        const int n = Canvas::W * 3;
-        const uint8_t *p = c.px + y * n, *u = y ? p - n : 0;
+    static void filter(const Canvas& c, int x, int y, int n, bool up, uint8_t* o) {   // Sub или Up, что ближе к нулю
+        const uint8_t *p = c.px + (y * Canvas::W + x) * 3, *u = up ? p - Canvas::W * 3 : 0;
         long s = 0, t = 0;
         for (int i = 0; i < n; ++i) { s += mag(p[i] - (i >= 3 ? p[i - 3] : 0)); t += mag(p[i] - (u ? u[i] : 0)); }
         o[0] = t < s ? 2 : 1;
@@ -96,8 +95,12 @@ private:
         while (base[k] > len) --k;
         symbol(257 + k);
         put(len - base[k], extra[k]);
-        if (dist < 4) put(reversed(dist - 1, 5), 5);
-        else { put(reversed(23, 5), 5); put(dist - 3073, 10); }   // 3073..4096: длина строки
+        // код расстояния: 1..4 без добавки, дальше по два кода на каждую степень двойки
+        int e = 0, d = dist - 1;
+        while (d >> (e + 1) > 1) ++e;
+        const int c = d < 4 ? d : 2 * e + (d >> e);
+        put(reversed(c, 5), 5);
+        if (d >= 4) put(d & ((1 << e) - 1), e);
     }
 
     uint32_t sym_[286];
@@ -108,8 +111,11 @@ private:
     bool full_;
 };
 
-// 0: не поместилось. Хватает W * H * 4 байт при любом содержимом.
-inline size_t pngEncode(const Canvas& c, uint8_t* out, size_t cap) { return PngWriter(out, cap).write(c); }
+// Часть холста x, y, w, h (по умолчанию весь). 0: не поместилось или вне холста. Хватает w * h * 4 + 1000 байт.
+inline size_t pngEncode(const Canvas& c, uint8_t* out, size_t cap, int x = 0, int y = 0, int w = Canvas::W, int h = Canvas::H) {
+    if (x < 0 || y < 0 || w < 1 || h < 1 || x + w > Canvas::W || y + h > Canvas::H) return 0;
+    return PngWriter(out, cap).write(c, x, y, w, h);
+}
 
 }   // namespace nbts
 #endif

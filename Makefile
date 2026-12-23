@@ -7,6 +7,7 @@ B = build
 all: test $(B)/replay
 test: $(TESTS:%=$(B)/test_%)
 	@for t in $^; do ./$$t || exit 1; done
+	@python3 tests/test_emulator.py
 replay: $(B)/replay $(B)/synthetic.log
 	./$(B)/replay $(B)/synthetic.log
 
@@ -24,6 +25,9 @@ compare: assets $(B)/frame $(B)/replay $(B)/synthetic.log
 	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 800 1 $(B)/nbt/3-temps.png
 	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 725 2 $(B)/nbt/4-sprint.png
 	python3 tools/compare.py $(foreach f,1-cold 2-ready 3-temps 4-sprint,$(B)/ref/$(f).png $(B)/nbt/$(f).png)
+# Плагин для NBT и проверка с поддельным iDrive (zig 0.15.2: pip install ziglang==0.15.2). Обновляет dist/
+plugin: $(B)/assets.bin $(B)/synthetic.log
+	python3 native/build.py --test
 bench: $(B)/frame $(B)/synthetic.log $(B)/assets.bin
 	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin --bench
 
@@ -39,4 +43,4 @@ $(B)/synthetic.log: tools/make_sample.py | $(B)
 	python3 tools/make_sample.py > $@
 $(B):
 	mkdir -p $@
-.PHONY: all test replay design assets compare bench
+.PHONY: all test replay design assets compare bench plugin

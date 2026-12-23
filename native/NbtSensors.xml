@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Страница с боковыми значками, как у штатной "Состояние а/м". Номера уникальны во всём файле. Картинку 210 и значки
+     31..34 шлёт плагин. Свойства картинки: 1 включена, 2 выбирается, 9 ширина, 10 высота, 20 и 21 сдвиг. -->
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="205" text="Датчики">
+    <entryButton id="1" action="2" model="3"/>
+    <actions>
+      <hmiAction id="2" target="10"/>
+      <raAction id="21"/>
+      <raAction id="22"/>
+      <raAction id="23"/>
+      <raAction id="24"/>
+    </actions>
+    <models>
+      <textIdModel id="3" textId="3" preinst="false"/>
+      <textIdModel id="11" textId="11" preinst="false"/>
+      <textIdModel id="12" textId="12" preinst="false"/>
+      <textIdModel id="13" textId="13" preinst="false"/>
+      <textIdModel id="14" textId="14" preinst="false"/>
+      <raImageModel id="31"/>
+      <raImageModel id="32"/>
+      <raImageModel id="33"/>
+      <raImageModel id="34"/>
+      <raImageModel id="210"/>
+    </models>
+    <hmiStates>
+      <toolbarHmiState id="10" textModel="3" text="Датчики">
+        <toolbarComponents>
+          <button id="41" action="21" tooltipModel="11" imageModel="31"/>
+          <button id="42" action="22" tooltipModel="12" imageModel="32"/>
+          <button id="43" action="23" tooltipModel="13" imageModel="33"/>
+          <button id="44" action="24" tooltipModel="14" imageModel="34"/>
+        </toolbarComponents>
+        <components>
+          <image id="50" model="210">
+            <properties>
+              <property id="1" value="true"/>
+              <property id="2" value="false"/>
+              <property id="9" value="1200"/>
+              <property id="10" value="414"/>
+              <property id="20" value="0"/>
+              <property id="21" value="0"/>
+            </properties>
+          </image>
+        </components>
+      </toolbarHmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

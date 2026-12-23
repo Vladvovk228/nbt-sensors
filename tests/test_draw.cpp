@@ -58,10 +58,11 @@ static std::vector<uint8_t> samplePack() {
     f.v.insert(f.v.end(), 27, 255);
     Out o;
     o.v.insert(o.v.end(), (const uint8_t*)"NBTS", (const uint8_t*)"NBTS" + 4);
-    o.u32(2);
-    const uint32_t base = 8 + 2 * 36;
+    o.u32(3);
+    const uint32_t base = 8 + 3 * 36;
     o.name("bg"); o.u32(1); o.u32(1); o.u32(1); o.u32(base); o.u32(3);
     o.name("f"); o.u32(3); o.u32(0); o.u32(0); o.u32(base + 3); o.u32(f.v.size());
+    o.name("icon"); o.u32(4); o.u32(0); o.u32(0); o.u32(base); o.u32(2);
     o.v.push_back(7); o.v.push_back(8); o.v.push_back(9);
     o.v.insert(o.v.end(), f.v.begin(), f.v.end());
     return o.v;
@@ -76,6 +77,8 @@ static void pack() {
     CHECK(q && w == 1 && h == 1 && q[2] == 9);
     CHECK(!p.image("bg", 2, &w, &h) && !p.image("none", 1, &w, &h));
     CHECK(p.font("f").ok() && !p.font("bg").ok() && !p.font("none").ok());
+    size_t len = 0;
+    CHECK(p.blob("icon", &len) && len == 2 && p.blob("icon", &len)[1] == 8 && !p.blob("bg", &len));
     // битый файл отвергается, а не читается за границей
     int accepted = 0;
     for (size_t n = 0; n < b.size(); ++n) { std::vector<uint8_t> t(b.begin(), b.begin() + n); Pack x; accepted += x.open(n ? &t[0] : 0, n); }
@@ -110,23 +113,23 @@ static void text() {
 }
 
 static uint32_t be(const uint8_t* p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
-static bool decode(const uint8_t* p, size_t n) {   // в d
+static bool decode(const uint8_t* p, size_t n, int W = Canvas::W, int H = Canvas::H) {   // в d, строки по W точек
     if (n < 8 || memcmp(p, "\x89PNG\r\n\x1a\n", 8)) return false;
     std::vector<uint8_t> z;
     bool end = false;
     for (size_t i = 8; i + 12 <= n && !end;) {
         const uint32_t len = be(p + i);
         if (i + 12 + len > n || crc32(0, p + i + 4, len + 4) != be(p + i + 8 + len)) return false;
-        if (!memcmp(p + i + 4, "IHDR", 4) && (be(p + i + 8) != Canvas::W || be(p + i + 12) != Canvas::H || p[i + 16] != 8 || p[i + 17] != 2)) return false;
+        if (!memcmp(p + i + 4, "IHDR", 4) && (be(p + i + 8) != (uint32_t)W || be(p + i + 12) != (uint32_t)H || p[i + 16] != 8 || p[i + 17] != 2)) return false;
         if (!memcmp(p + i + 4, "IDAT", 4)) z.insert(z.end(), p + i + 8, p + i + 8 + len);
         end = !memcmp(p + i + 4, "IEND", 4);
         i += 12 + len;
     }
-    const size_t row = Canvas::W * 3 + 1;
-    std::vector<uint8_t> o(row * Canvas::H + 1);
+    const size_t row = W * 3 + 1;
+    std::vector<uint8_t> o(row * H + 1);
     uLongf on = o.size();
-    if (!end || z.empty() || uncompress(&o[0], &on, &z[0], z.size()) != Z_OK || on != row * Canvas::H) return false;
-    for (int y = 0; y < Canvas::H; ++y) for (size_t x = 0; x < row - 1; ++x) {
+    if (!end || z.empty() || uncompress(&o[0], &on, &z[0], z.size()) != Z_OK || on != row * H) return false;
+    for (int y = 0; y < H; ++y) for (size_t x = 0; x < row - 1; ++x) {
         const int t = o[y * row], a = x >= 3 ? d.px[y * (row - 1) + x - 3] : 0, u = y ? d.px[(y - 1) * (row - 1) + x] : 0;
         if (t > 2) return false;
         d.px[y * (row - 1) + x] = o[y * row + 1 + x] + (t == 1 ? a : t == 2 ? u : 0);
@@ -142,6 +145,19 @@ static void png() {
         if (kind == 0) CHECK(n && n < 40000);
     }
     CHECK(pngEncode(c, buf, 1000) == 0);     // не влезло: 0, без записи за край
+    // часть холста: ширины с разными кодами расстояния
+    static const int part[][4] = {{40, 66, 1200, 414}, {0, 0, 1, 1}, {1279, 479, 1, 1}, {3, 5, 2, 9}, {7, 1, 341, 20}, {8, 0, 1024, 480}};
+    for (int kind = 0; kind < 2; ++kind) {
+        for (size_t i = 0; i < sizeof c.px; ++i) c.px[i] = kind ? rand() : (i / 3 % 50) * 5;
+        for (size_t k = 0; k < sizeof part / sizeof *part; ++k) {
+            const int* q = part[k];
+            const size_t n = pngEncode(c, buf, sizeof buf, q[0], q[1], q[2], q[3]);
+            bool same = n && decode(buf, n, q[2], q[3]);
+            for (int y = 0; same && y < q[3]; ++y) same = !memcmp(d.px + y * q[2] * 3, c.px + ((q[1] + y) * Canvas::W + q[0]) * 3, q[2] * 3);
+            CHECK(same);
+        }
+    }
+    CHECK(!pngEncode(c, buf, sizeof buf, 100, 0, 1200, 10) && !pngEncode(c, buf, sizeof buf, -1, 0, 5, 5) && !pngEncode(c, buf, sizeof buf, 0, 0, 0, 5));
 }
 
 int main() {

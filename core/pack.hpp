@@ -1,6 +1,7 @@
 // Файл ресурсов (design/pack.js): фоны, маски, шрифты. Проверяется целиком при открытии, дальше читается без проверок.
 //   "NBTS", число записей; запись 36 байт: имя[16], вид, ширина, высота, смещение, длина. Числа little-endian.
-//   вид 1: RGB; 2: маска; 3: шрифт = число букв, по 20 байт на букву (код, шаг*64, слева, сверху, w, h, 0, смещение), маски
+//   вид 1: RGB; 2: маска; 3: шрифт = число букв, по 20 байт на букву (код, шаг*64, слева, сверху, w, h, 0, смещение), маски;
+//   вид 4: файл как есть
 #ifndef NBTS_PACK_HPP
 #define NBTS_PACK_HPP
 
@@ -69,7 +70,7 @@ public:
             const uint8_t* e = p + 8 + i * 36;
             const uint32_t t = u32At(e + 16), w = u32At(e + 20), h = u32At(e + 24), off = u32At(e + 28), len = u32At(e + 32);
             if (e[15] || off > size || len > size - off || w > 4096 || h > 4096) return false;
-            if (t == 3 ? !fontOk(p + off, len) : (t != 1 && t != 2) || len != w * h * (t == 1 ? 3 : 1)) return false;
+            if (t == 3 ? !fontOk(p + off, len) : t != 4 && ((t != 1 && t != 2) || len != w * h * (t == 1 ? 3 : 1))) return false;
         }
         p_ = p; n_ = n;
         return true;
@@ -79,6 +80,12 @@ public:
         if (!e) return 0;
         *w = u32At(e + 20); *h = u32At(e + 24);
         return p_ + u32At(e + 28);
+    }
+    // Готовый файл внутри ресурсов (значок PNG)
+    const uint8_t* blob(const char* name, size_t* size) const {
+        const uint8_t* e = find(name, 4);
+        *size = e ? u32At(e + 32) : 0;
+        return e ? p_ + u32At(e + 28) : 0;
     }
     Font font(const char* name) const {
         const uint8_t* e = find(name, 3);
