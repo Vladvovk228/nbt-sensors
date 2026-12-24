@@ -18,7 +18,7 @@ assert not set(re.findall(r"[a-z0-9_]+", script)) & {"rm", "mv", "cp", "ln", "mk
 with tempfile.TemporaryDirectory() as t:   # тот же сценарий на папке, похожей на машину
     root = pathlib.Path(t)
     files = {"opt/hmi/lib/libAppFramework.A.so": b"\x7fELF" + bytes(range(256)) * 9, "opt/hmi/data/ro/common/font/Frutiger.ttf": b"@@FILE \n\0\r\n",
-             "usr/lib/ldqnx.so.2": b"", "fs/ram3/nbt-aa-trip": b'engine.temperature {"temperature":{"engine":80,"oil":73}}\n',
+             "usr/lib/ldqnx.so.2": b"", "opt/hmi/bin/zipped/HmiMain3D": b"HMI toolbarHmiState", "fs/ram3/nbt-aa-trip": b'engine.temperature {"temperature":{"engine":80,"oil":73}}\n',
              "var/opt/hmi/data/rw/Plugins/NbtAndroidAuto/NbtAndroidAuto.manifest": b"<plugin>\n <type>Etch</type>\n <id>211</id>\n</plugin>\n"}
     for name, body in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as t:   # тот же сценарий на �
     got = {k[len(t):]: v for k, v in got.items()}
     assert got["/opt/hmi/lib/libAppFramework.A.so"] == files["opt/hmi/lib/libAppFramework.A.so"]
     assert got["/opt/hmi/data/ro/common/font/Frutiger.ttf"] == files["opt/hmi/data/ro/common/font/Frutiger.ttf"]
+    assert got["/opt/hmi/bin/zipped/HmiMain3D"] == b"HMI toolbarHmiState"      # так лежит в машине
     assert "/opt/hmi/lib/libCoreFramework.A.so" not in got and "<id>211</id>" in text and '"oil":73' in text
     for broken in (out[:-40], b"", out.replace(b"@@END", b"")):
         try:
@@ -52,7 +53,8 @@ assert car.free_kb(real) == 448324
 assert car.free_kb(real.replace("@@DF\n", "").replace("@@DFEND\n", "")) == 448324      # отчёты прежней версии
 assert car.free_kb("@@DF\n@@DFEND\n/dev/hd0t180 1 1 9999999 4% /mnt/\n") is None         # для папки ответа нет: чужой раздел не берём
 line = car.verdict(**{**good, "hmi": None})
-assert [t for ok, t in line if not ok] == ["вид страницы со значками: HmiMain3D не найден, проверить нечем"]
+assert [t for ok, t in line if not ok] == ["вид страницы со значками: HmiMain3D не прочитан, проверить нечем"]
+assert car.readable(b"iwlyfmbp...") is None and car.readable(None) is None and car.readable(b"\x7fELF...") == b"\x7fELF..."   # сжатый файл: это не "нет"
 
 # в образе прошивки у библиотек нет таблицы разделов: имена те же самые, а не ноль
 with zipfile.ZipFile(car.ROOT / "dist/nbt-sensors-emulator.zip") as z:

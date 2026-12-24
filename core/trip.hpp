@@ -7,47 +7,58 @@
 namespace nbts {
 
 // Прогрев считаем по МАСЛУ: ОЖ горячая уже через несколько минут, а масло ещё нет.
-// Пороги для N55 временные: уточнить по записи с машины.
+// По записи с 535i (24.12.2026, на улице 3.5): антифриз прошёл 60 градусов на 6-й минуте, масло на 7-й, 80 градусов
+// масло набрало за 13 минут. Порог 80 выбрал владелец.
 class Warmup {
 public:
     enum State { kNoData, kColdOil, kWarming, kReady };
-    enum { kWarmFrom = 60, kReadyFrom = 80, kReadyLost = 75, kSpanMs = 60000, kStepMs = 5000, kN = kSpanMs / kStepMs + 1 };
+    enum { kWarmFrom = 60, kReadyFrom = 80, kReadyLost = 75, kWatchMs = 30000, kStuckMs = 120000, kGapMs = 15000 };
 
-    Warmup() : state_(kNoData), n_(0) {}
+    Warmup() : state_(kNoData), seen_(false), from_(0), max_(0), start_(0), rise_(0), last_(0) {}
 
     State update(const Value& oil, long long ms) {
-        if (!oil.ok) { n_ = 0; return state_ = kNoData; }
+        if (!oil.ok) { seen_ = false; return state_ = kNoData; }
         state_ = oil.v >= kReadyFrom || (state_ == kReady && oil.v >= kReadyLost) ? kReady
                : oil.v >= kWarmFrom ? kWarming : kColdOil;
-        if (!n_ || ms - t_[n_ - 1] >= kStepMs) {
-            if (n_ && ms - t_[n_ - 1] > 3 * kStepMs) n_ = 0;
-            if (n_ == kN) {
-                for (int i = 1; i < kN; ++i) { t_[i - 1] = t_[i]; v_[i - 1] = v_[i]; }
-                --n_;
-            }
-            t_[n_] = ms; v_[n_++] = oil.v;
-        }
+        if (!seen_ || ms - last_ > kGapMs || oil.v < from_) { seen_ = true; from_ = max_ = oil.v; start_ = rise_ = last_ = ms; left_ = Value(); }
+        else if (oil.v > max_) { max_ = oil.v; rise_ = ms; }
+        forecast(oil.v, ms, (ms - last_) / 1000.0);
+        last_ = ms;
         return state_;
     }
     State state() const { return state_; }
 
-    // Сколько секунд осталось, по скорости нагрева за последнюю минуту. Нет данных или масло не греется: ok == false.
-    Value secondsLeft() const {
-        Value r;
-        if (state_ != kColdOil && state_ != kWarming) return r;
-        if (n_ < 7) return r;   // меньше 30 с наблюдения
-        const double rate = (v_[n_ - 1] - v_[0]) / ((t_[n_ - 1] - t_[0]) / 1000.0);
-        if (rate < 0.02) return r;
-        const double s = (kReadyFrom - v_[n_ - 1]) / rate;
-        if (s <= 3600) r.set(s < 0 ? 0 : s);
-        return r;
-    }
+    // Сколько секунд осталось. Нет данных или масло не греется: ok == false.
+    Value secondsLeft() const { return left_; }
 
 private:
+    // Масло греется всё медленнее, как будто приближается к kGoal. Быстроту берём из наблюдения с начала прогрева, а пока оно
+    // короткое, подмешиваем обычную (kUsual, вес kWeight секунд). Подобрано по записи с 535i (24.12.2026): ошибка от -7 до
+    // +111 с, на минуту вперёд почти точно. Запись одна, в другую погоду ошибка может быть больше.
+    void forecast(double v, long long ms, double step) {
+        static const double kGoal = 95, kUsual = 1 / 450.0, kWeight = 180;
+        if ((state_ != kColdOil && state_ != kWarming) || ms - start_ < kWatchMs || max_ - from_ < 2 || ms - rise_ > kStuckMs) { left_ = Value(); return; }
+        const double watched = (ms - start_) / 1000.0;
+        const double rate = (kWeight * kUsual + ln((kGoal - from_) / (kGoal - v))) / (kWeight + watched);
+        const double now = ln((kGoal - v) / (kGoal - kReadyFrom)) / rate;
+        const double shown = left_.ok ? left_.v - step : now;   // идёт вниз, как часы, и плавно поправляется
+        const double next = shown + (now - shown) * (left_.ok ? (step < 30 ? step / 30 : 1) : 1);
+        left_.set(next < 0 ? 0 : next);
+    }
+    // Натуральный логарифм без libm (в плагине её нет). x от 0.05 до 20 с запасом.
+    static double ln(double x) {
+        int twos = 0;
+        while (x > 1.5) { x /= 2; ++twos; }
+        while (x < 0.75) { x *= 2; --twos; }
+        const double y = (x - 1) / (x + 1), q = y * y;
+        return 2 * y * (1 + q * (1 / 3.0 + q * (1 / 5.0 + q * (1 / 7.0 + q / 9)))) + twos * 0.6931471805599453;
+    }
+
     State state_;
-    long long t_[kN];
-    double v_[kN];
-    int n_;
+    bool seen_;
+    double from_, max_;
+    long long start_, rise_, last_;
+    Value left_;
 };
 
 // Наибольшее значение за поездку и когда оно было. Потеря связи пики не стирает, только новая поездка.

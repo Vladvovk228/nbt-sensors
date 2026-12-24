@@ -27,7 +27,7 @@ LOADER = "/usr/lib/ldqnx.so.2"
 WANTED = {
     "libAppFramework.A.so": ["/opt/hmi/lib"], "libCoreFramework.A.so": ["/opt/hmi/lib"],
     "libc.so.3": ["/lib", "/usr/lib", "/boot/lib", "/proc/boot", "/opt/sys/lib"],
-    "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/boot/bin", "/opt/hmi/bin", "/*/bin", "/opt/*/bin", "/opt/*/*/bin", "/fs/sda?/bin", "/fs/sda?/*/bin", "/fs/sda?/*/*/bin", "/proc/boot"],
+    "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/opt/hmi/bin/zipped", "/boot/bin", "/opt/hmi/bin", "/*/bin", "/opt/*/bin", "/opt/*/*/bin", "/fs/sda?/bin", "/fs/sda?/*/bin", "/fs/sda?/*/*/bin", "/proc/boot"],
 }
 OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa", "-oMACs=+hmac-sha1",
            "-oPreferredAuthentications=password,keyboard-interactive", "-oPubkeyAuthentication=no"]
@@ -83,7 +83,7 @@ def verdict(libraries, need, manifests, hmi, loader, font, free_kb):
         lines.append((not missing, f"{part}: " + ("все функции в прошивке есть" if not missing else "в прошивке нет " + ", ".join(missing))))
     lines.append((loader, "запуск отдельных программ (ldqnx.so.2): " + ("есть" if loader else "ldqnx.so.2 не найден")))
     wide = b"toolbarHmiState" in (hmi or b"")
-    lines.append((wide, "вид страницы со значками: " + ("поддерживается" if wide else "HmiMain3D не найден, проверить нечем" if hmi is None else "страниц такого вида нет")))
+    lines.append((wide, "вид страницы со значками: " + ("поддерживается" if wide else "HmiMain3D не прочитан, проверить нечем" if hmi is None else "страниц такого вида нет")))
     taken = ID in {int(i) for i in re.findall(r"<id>\s*(\d+)\s*</id>", manifests)}
     lines.append((not taken, f"номер плагина {ID}: " + ("уже занят другим плагином" if taken else "свободен")))
     lines.append((True, "шрифт iDrive: " + ("подходит" if not font else "шрифт не подходит (%s), будет похожий открытый" % font)))
@@ -135,6 +135,11 @@ def again():
     raise SystemExit("Данных машины ещё нет: сначала  py -3 tools\\car.py check")
 
 
+def readable(program):
+    """В прошивке часть программ сжата: по таким байтам нельзя сказать, что чего-то нет."""
+    return program if program and program[:4] == b"\x7fELF" else None
+
+
 def report(text):
     files = {n: (FOLDER / n).read_bytes() for n in WANTED if (FOLDER / n).is_file()}
     libraries, found = {}, []
@@ -150,7 +155,7 @@ def report(text):
             except (ValueError, struct.error, IndexError) as error:
                 note = ", не читается: %s" % error
         found.append("%s: %d байт, %s%s" % (name, len(files[name]), hashlib.sha256(files[name]).hexdigest()[:16], note))
-    lines = verdict(libraries, needs(), text, files.get("HmiMain3D"), LOADER.rsplit("/", 1)[1] in text, font_problem(files.get("Frutiger.ttf")), free_kb(text))
+    lines = verdict(libraries, needs(), text, readable(files.get("HmiMain3D")), LOADER.rsplit("/", 1)[1] in text, font_problem(files.get("Frutiger.ttf")), free_kb(text))
     out = "\n".join(("  да   " if ok else "  НЕТ  ") + line for ok, line in lines)
     print("\n" + out + "\n\n" + ("Всё подходит." if all(ok for ok, _ in lines) else "Есть расхождения, ставить пока нельзя."))
     (FOLDER / "report.txt").write_text(out + "\n" + "\n".join("  " + f for f in found) + "\n\n" + text, encoding="utf-8")

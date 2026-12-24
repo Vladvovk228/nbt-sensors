@@ -61,9 +61,23 @@ int main() {
         Value o;
         CHECK(w.update(o, 0) == Warmup::kNoData && !w.secondsLeft().ok);
         long long ms = 0;
-        for (double v = 20; v <= 50; v += 0.5, ms += 1000) { o.set(v); w.update(o, ms); if (ms < 25000) CHECK(!w.secondsLeft().ok); }
-        CHECK(w.state() == Warmup::kColdOil);
-        CHECK(w.secondsLeft().ok && near(w.secondsLeft().v, 60, 3));
+        // настоящий прогрев 535i, 3.5 градуса на улице: секунда, градусы масла. Машина отдаёт целые числа
+        static const int real[][2] = {{0, 13}, {51, 20}, {121, 30}, {217, 40}, {314, 50}, {412, 60}, {527, 70}, {781, 80}};
+        int up = 0, minutes = 99;
+        for (int s = 0, k = 0; s < 781; ++s, ms += 1000) {
+            while (s >= real[k + 1][0]) ++k;
+            o.set(floor(real[k][1] + (real[k + 1][1] - real[k][1]) * double(s - real[k][0]) / (real[k + 1][0] - real[k][0])));
+            w.update(o, ms);
+            if (s < 25) CHECK(!w.secondsLeft().ok);
+            if (s < 60) continue;
+            const Value left = w.secondsLeft();
+            CHECK(left.ok && left.v > 781 - s - 30 && left.v < 781 - s + 150);   // обещать меньше, чем на деле, нельзя
+            const int m = (int)ceil(left.v / 60);
+            up += m > minutes; minutes = m;
+            if (s == 200) CHECK(w.state() == Warmup::kColdOil);
+            if (s == 700) CHECK(w.state() == Warmup::kWarming);
+        }
+        CHECK(up <= 2);   // минуты на экране не прыгают туда-сюда
         o.set(60); CHECK(w.update(o, ms) == Warmup::kWarming);
         o.set(80); CHECK(w.update(o, ms) == Warmup::kReady && !w.secondsLeft().ok);
         o.set(76); CHECK(w.update(o, ms) == Warmup::kReady);

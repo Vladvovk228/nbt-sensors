@@ -47,7 +47,9 @@ static void warmup() {
     for (int i = 0; i <= 60; ++i, ms += 1000) { temp(a, 20 + i / 2, 60, ms); a.second(ms); }
     show(a, ms - 1000, 0);
     CHECK(find("Двигатель холодный") && got(find("Двигатель холодный")).color == kCold);
-    CHECK(find("Не нагружать: ещё 1 мин"));   // 30 градусов при 0.5 градуса в секунду
+    char want[80];   // минуты с округлением вверх
+    snprintf(want, sizeof want, "Не нагружать: ещё %d мин", (int)ceil(a.warm.secondsLeft().v / 60));
+    CHECK(a.warm.secondsLeft().v > 240 && a.warm.secondsLeft().v < 420 && find(want));
     CHECK(texts("50°") == 3 && got(mask("engine")).color == kCold);
     CHECK(count(Item::kPill) == 1);
     temp(a, 70, 90, ms); a.second(ms); show(a, ms, 0);
