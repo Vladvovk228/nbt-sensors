@@ -35,7 +35,7 @@ assert new[2:4] == b[2:4] and new.index(b"NbtSensors") < new.index(e.ANCHOR)   #
 assert new.count(e.ANCHOR) == 1 and b" run HmiMain3D\0" in new
 for name in e.PLUGIN + e.SLOT + tuple(e.BIG):
     assert name.encode() in new, name
-assert b"NbtSensorsRT/slot-a" in new and b"slot-b/" not in new and b"crash" not in new and b"usb0" not in new
+assert b"NbtSensorsRT/slot-a" in new and b"slot-b/" not in new and new.count(b"NBT_SENSORS loader:") == 2 and b"crash" not in new and b"usb0" not in new
 texts = {t: e.patch_startup(data, t) for t in e.TESTS}      # испытания защиты
 assert b"echo x > /fs/ram3/nbt-sensors-crash" in texts["crash"]
 assert b"echo 1 > /var/opt/hmi/data/rw/NbtSensorsRT/slot-a/tries" in texts["fallback"] and b"slot-b/;" in texts["fallback"]

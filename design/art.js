@@ -38,6 +38,8 @@ const MASKS = {   // белым по чёрному; место на экран�
   box: [298, 68, pill(4, 4, 290, 60, 8, 'fill="none" stroke="#fff" stroke-width="2"')]
 };
 // Значки в духе штатных "Состояние а/м": клетка 64 x 50, белая линия 2 точки, без заливки, тонкая тень
+// Сдвиг ставит значок в середину клетки, где её видит iDrive: tests/test_fonts.py
+const SHIFT = [[6, 0], [5, 2], [8, 2]];
 const ICONS = [
   // седан сбоку, перед слева
   '<path d="M9.5 33H6.5C5.3 33 4.5 32 4.5 30.7V28C4.5 26 6 24.8 8.5 24.2L17.5 22.3L25.5 17.3C27.2 16.3 28.8 16 31 16H37C39 16 40.6 16.4 42.3 17.3L48.5 21L52.3 21.8C53.7 22.1 54.5 23 54.5 24.5V30.5C54.5 32 53.6 33 52.2 33H49.5M39.5 33H19.5"/><circle cx="14.5" cy="32.5" r="4.3"/><circle cx="44.5" cy="32.5" r="4.3"/>',
@@ -81,7 +83,7 @@ const ICONS = [
     for (const k of n === 'wheel' ? [0, 1, 2, 3] : ['']) out.push([n + k, 2, w, h, m]);
   }
   for (const [i, s] of ICONS.entries()) {
-    const line = c => `<g fill="none" stroke-linecap="butt" stroke-linejoin="round" ${c}>${s}</g>`;
+    const line = c => `<g transform="translate(${SHIFT[i]})" fill="none" stroke-linecap="butt" stroke-linejoin="round" ${c}>${s}</g>`;
     await show(small, `<g opacity=".55">${line('stroke="#000" stroke-width="4.5"')}</g>` + line('stroke="#fff" stroke-width="2.1"'), 64, 50, 'transparent');
     out.push([`icon${i}`, 4, 0, 0, await small.screenshot({ clip: { x: 0, y: 0, width: 64, height: 50 }, omitBackground: true })]);
   }

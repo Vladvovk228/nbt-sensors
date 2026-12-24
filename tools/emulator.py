@@ -60,7 +60,8 @@ def install_commands(test=None):
         c += [sh + "mkdir -p /fs/sda1/usb0", sh + "ln -sP /fs/sda1/usb0 /fs/usb0", "echo x > /fs/usb0/disable_sensors.txt"]
     c += [sh + "ls -l %s %s" % (plugin, rt)]
     # что решил загрузчик и дожила ли версия до отметки
-    report = sh + "on -p 13 " + sh + "sh -c '" + sh + "sleep 270; echo NBT_SENSORS loader: $(" + sh + "cat /fs/ram3/nbt-sensors-info), slot-a tries: $(" + sh + "cat %s/slot-a/tries)' & " % rt
+    say = "echo NBT_SENSORS loader: $(" + sh + "cat /fs/ram3/nbt-sensors-info), slot-a tries: $(" + sh + "cat %s/slot-a/tries)" % rt
+    report = sh + "on -p 13 " + sh + "sh -c '" + sh + "sleep 120; " + say + "; " + sh + "sleep 150; " + say + "' & "
     return ("; ".join(c) + "; " + report).encode("ascii")
 
 
