@@ -7,7 +7,7 @@ import sys
 import tempfile
 import zipfile
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parent.parent / "tools"), str(pathlib.Path(__file__).resolve().parent)]
 import emulator as e
 
 
@@ -40,8 +40,17 @@ texts = {t: e.patch_startup(data, t) for t in e.TESTS}      # испытания
 assert b"echo x > /fs/ram3/nbt-sensors-crash" in texts["crash"]
 assert b"echo 1 > /var/opt/hmi/data/rw/NbtSensorsRT/slot-a/tries" in texts["fallback"] and b"slot-b/;" in texts["fallback"]
 assert b"echo x > /fs/usb0/disable_sensors.txt" in texts["stick"]
+# адреса шин для этой прошивки; не нашлись: плагин работает без шин
+import test_tyres
+with tempfile.TemporaryDirectory() as t:
+    t = pathlib.Path(t)
+    (t / "slot").mkdir()
+    hmi = test_tyres.program()
+    assert e.tyre_config(t, b"xx" + hmi, [{"path": e.HMI, "absolute_offset": 2, "size": len(hmi)}]) is True
+    assert (t / "slot/tyres.cfg").read_text() == test_tyres.tyres.config(hmi)
+    assert e.tyre_config(t, b"", []) is False and (t / "slot/tyres.cfg").read_text() == ""
 with zipfile.ZipFile(e.DIST) as z:                          # в dist есть всё, что кладём в прошивку
-    assert set(z.namelist()) == {"plugin/" + f for f in e.PLUGIN} | {"slot/" + f for f in e.SLOT} | {"slot/assets.bin", "demo.log", "art.bin"}
+    assert set(z.namelist()) == {"plugin/" + f for f in e.PLUGIN} | {"slot/" + f for f in e.SLOT if f != "tyres.cfg"} | {"slot/assets.bin", "demo.log", "art.bin"}
 assert fails(out)                       # второй раз не вставляется
 assert fails(a + c)                     # записи запуска iDrive нет
 assert fails(a + b + b + c)             # или она не одна

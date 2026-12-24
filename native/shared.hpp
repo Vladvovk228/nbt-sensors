@@ -20,12 +20,13 @@ inline const char* propertyName(int i) {
     static const char* const n[] = {"driving.speedActual", "driving.gear", "engine.temperature", "sensors.temperatureExterior", "sensors.fuel", "sensors.battery"};
     return i >= 0 && i < (int)(sizeof n / sizeof *n) ? n[i] : 0;
 }
-enum { kProperties = 6, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425331 };
+enum { kProperties = 6, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425332 };
 
 struct Sample { long long ms; int property; char json[160]; };
 
 struct Shared {
     uint32_t magic, size;                  // чтобы не смешать разные версии двух частей
+    int hmi;                               // номер процесса iDrive
     volatile uint32_t pluginBeat;          // растёт, пока жив iDrive
     volatile uint32_t serviceBeat;         // растёт, пока жива программа
     volatile uint32_t stop, visible, page;

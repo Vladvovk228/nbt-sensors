@@ -229,6 +229,7 @@ Shared* makeShared() {
     Shared* m = (Shared*)p;
     m->size = sizeof(Shared);
     m->magic = kMagic;
+    m->hmi = getpid();
     return m;
 }
 

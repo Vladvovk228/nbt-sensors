@@ -113,6 +113,16 @@ int main(int, char** argv) {
 }
 
 static std::string empty;
+// Шины: объект, как у iDrive, в нашей памяти; программа читает её через /proc
+static unsigned monitor[0x60 / 4], *monitorPointer = 0;
+static void tyres(const char* order, int bar) {
+    monitor[0] = 0x97918d0;
+    unsigned short* v = (unsigned short*)((char*)monitor + 0x4e);
+    for (int i = 0; i < 8; ++i) v[i] = i < 4 ? 60 + i : bar + i;
+    FILE* f = fopen((dir + "/plugin/tyres.cfg").c_str(), "w");
+    fprintf(f, "%x 97918d0 4e 56 %s\n", (unsigned)(size_t)&monitorPointer, order);
+    fclose(f);
+}
 static void life() {
     unlink((dir + "/nbt-sensors-demo.log").c_str());
 
@@ -207,6 +217,21 @@ static void damage() {
     usleep(3500000);
     CHECK(!alive(orphan));
     pluginAppInfo.destroy(a);
+
+    // шины
+    program("nbt_sensors"); tyres("0123", 20);
+    reset(); a = create(); setFocus(true); run(3600);
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(1500);
+    const std::string none = last();
+    CHECK(text("nbt-sensors-svc.log").find("tyres: iDrive has not opened them yet") != std::string::npos);
+    monitorPointer = monitor; run(3000);
+    const std::string some = last("p-tyres.png");
+    CHECK(some != none && text("nbt-sensors-svc.log").find("tyres, raw: 60 61 62 63 / 24 25 26 27") != std::string::npos);
+    const size_t same = frames(); run(2500); CHECK(frames() == same);     // не меняются: не рисуем
+    monitor[0] = 5; run(3000); CHECK(last() == none);                    // объект стал чужим: снова "--"
+    monitorPointer = (unsigned*)16; run(3000); CHECK(last() == none && alive(lastPid));   // адрес в никуда: программа жива
+    pluginAppInfo.destroy(a);
+    unlink((dir + "/plugin/tyres.cfg").c_str());
 
     // демо-запись вместо машины
     reset(); copy("synthetic.log", "nbt-sensors-demo.log");

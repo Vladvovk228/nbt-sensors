@@ -4,6 +4,7 @@
 #include "shared.hpp"
 #include "../core/file.hpp"
 #include "../core/png.hpp"
+#include "../core/tyre_memory.hpp"
 
 #ifndef NBTS_ORPHAN_MS
 #define NBTS_ORPHAN_MS 30000   // столько без признаков жизни iDrive: выходим сами
@@ -44,6 +45,45 @@ private:
     long long next_, start_;
 };
 
+// Шины. Только чтение памяти iDrive, раз в две секунды 100 байт; iDrive при этом не останавливается.
+class TyreReader {
+public:
+    TyreReader() : memory_(-1), next_(0), state_(-1), lines_(0) {}
+    void open(int hmi) {
+        char b[64] = "";
+        size_t n = 0;
+        if (uint8_t* s = readFile(NBTS_SLOT "/tyres.cfg", &n)) { memcpy(b, s, n < sizeof b - 1 ? n : sizeof b - 1); free(s); }
+        if (!map_.parse(b)) return;
+        snprintf(b, sizeof b, NBTS_MEMORY, hmi);
+        memory_ = ::open(b, 0);
+    }
+    void poll(long long now, Tyres& t, Log& log) {
+        if (now < next_) return;
+        next_ = now + 2000;
+        uint8_t p[4], o[TyreMap::kObject];
+        const int state = memory_ < 0 ? 0 : !peek(map_.pointer, p, sizeof p) ? 1 : !TyreMap::word(p) ? 2 : !peek(TyreMap::word(p), o, sizeof o) || !map_.read(o, sizeof o, t) ? 3 : 4;
+        if (state < 4) t.clear();
+        static const char* const what[4] = {"tyres: this iDrive version is not known", "tyres: cannot read", "tyres: iDrive has not opened them yet", "tyres: not what was expected"};
+        if (state == 4 && (state_ != 4 || memcmp(shown_, o + map_.temp, sizeof shown_)) && lines_ < 40) {   // для сверки со штатной страницей
+            ++lines_;
+            memcpy(shown_, o + map_.temp, sizeof shown_);
+            char b[96];
+            int n = snprintf(b, sizeof b, "tyres, raw:");
+            for (int i = 0; i < 8; ++i) n += snprintf(b + n, sizeof b - n, i == 4 ? " / %d" : " %d", TyreMap::half(o + (i < 4 ? map_.temp : map_.bar) + 2 * (i % 4)));
+            log(b);
+        }
+        if (state < 4 && state != state_) log(what[state]);
+        state_ = state;
+    }
+private:
+    bool peek(uint32_t at, void* to, int n) { return lseek(memory_, (off_type)at, 0) == (off_type)at && read(memory_, to, n) == n; }
+    TyreMap map_;
+    int memory_;
+    long long next_;
+    int state_, lines_;
+    uint8_t shown_[16];
+};
+
 Canvas canvas;
 
 int serve(Shared& m) {
@@ -51,11 +91,13 @@ int serve(Shared& m) {
     static App app;
     static Scene scene, shown;
     static Demo demo;
+    static TyreReader tyres;
     size_t size;
     const uint8_t* assets = readFile(NBTS_SLOT "/assets.bin", &size);
     Pack pack;
     if (!pack.open(assets, size)) { log("assets.bin is missing or damaged"); return 3; }
     demo.open();
+    tyres.open(m.hmi);
     log("drawing program started, demo", demo.on());
     const bool crash = demo.on() && fopen(NBTS_RAM "/nbt-sensors-crash", "r");   // испытание: emulator.py --test crash
 
@@ -78,7 +120,12 @@ int serve(Shared& m) {
         if (crash && now - begin > NBTS_CRASH_MS) { log("crash on purpose"); *(volatile int*)8 = 1; }
 
         long long ms = now;
-        if (demo.on()) { m.out = m.in; ms = demo.advance(app, now); }
+        if (demo.on()) {   // числа из записи, а настоящие шины читаем только для журнала
+            static Tyres real;
+            m.out = m.in;
+            ms = demo.advance(app, now);
+            tyres.poll(now, real, log);
+        }
         else {
             while (m.out != m.in) {
                 __sync_synchronize();
@@ -92,6 +139,7 @@ int serve(Shared& m) {
                 second = now / 1000;
                 if (m.heard && second - (long long)m.heard < kQuietSec) app.t.sourceAlive(now);   // CDS молчит, пока ничего не меняется
                 app.second(now);
+                tyres.poll(now, app.tyres, log);
             }
         }
         const uint32_t want = m.view;

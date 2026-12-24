@@ -135,6 +135,14 @@ def again():
     raise SystemExit("Данных машины ещё нет: сначала  py -3 tools\\car.py check")
 
 
+def tyre_line(hmi):
+    import tyres
+    try:
+        return True, "шины: место в памяти iDrive найдено (%x)" % tyres.find(hmi or b"")["pointer"]
+    except (ValueError, struct.error, IndexError) as error:
+        return True, "шины: в этой прошивке пока не найдены (%s), вместо них будет --" % error
+
+
 def readable(program):
     """В прошивке часть программ сжата: по таким байтам нельзя сказать, что чего-то нет."""
     return program if program and program[:4] == b"\x7fELF" else None
@@ -156,6 +164,7 @@ def report(text):
                 note = ", не читается: %s" % error
         found.append("%s: %d байт, %s%s" % (name, len(files[name]), hashlib.sha256(files[name]).hexdigest()[:16], note))
     lines = verdict(libraries, needs(), text, readable(files.get("HmiMain3D")), LOADER.rsplit("/", 1)[1] in text, font_problem(files.get("Frutiger.ttf")), free_kb(text))
+    lines.append(tyre_line(readable(files.get("HmiMain3D"))))
     out = "\n".join(("  да   " if ok else "  НЕТ  ") + line for ok, line in lines)
     print("\n" + out + "\n\n" + ("Всё подходит." if all(ok for ok, _ in lines) else "Есть расхождения, ставить пока нельзя."))
     (FOLDER / "report.txt").write_text(out + "\n" + "\n".join("  " + f for f in found) + "\n\n" + text, encoding="utf-8")

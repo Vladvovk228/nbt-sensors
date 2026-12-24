@@ -70,4 +70,8 @@ with zipfile.ZipFile(car.ROOT / "dist/nbt-sensors-emulator.zip") as z:
             raise AssertionError("пустой список имён вместо ошибки")
         except ValueError:
             pass
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_tyres
+assert car.tyre_line(test_tyres.program()) == (True, "шины: место в памяти iDrive найдено (9900d30)")
+assert car.tyre_line(b"\x7fELF") [0] and "--" in car.tyre_line(None)[1] and "--" in car.tyre_line(test_tyres.program(bar=0x60))[1]   # не помеха установке
 print("car: all passed")

@@ -23,7 +23,7 @@ IMAGE = "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs"
 RUNNER = "work/graphics-port/hmi-runner"
 DIST = ROOT / "dist/nbt-sensors-emulator.zip"
 PLUGIN = ("libNbtSensors.so", "NbtSensors.manifest")   # загрузчик: Plugins/NbtSensors
-SLOT = ("NbtSensors.xml", "NbtSensors_Images.zip", "NbtSensors_Texts.zip", "libNbtSensorsMain.so", "nbt_sensors")
+SLOT = ("NbtSensors.xml", "NbtSensors_Images.zip", "NbtSensors_Texts.zip", "libNbtSensorsMain.so", "nbt_sensors", "tyres.cfg")
 BIG = {"assets.bin": "slot/assets.bin", "demo.log": "demo.log"}   # не копируем, а ставим ссылку: место в памяти дорого
 # испытания защиты: что должно получиться
 TESTS = {
@@ -34,6 +34,7 @@ TESTS = {
 }
 INSIDE = "/boot/nbts"
 FONT = "opt/hmi/data/ro/common/font/Frutiger.ttf"   # шрифт iDrive; платный, берём из прошивки на месте и никуда не выкладываем
+HMI = "boot/bin/HmiMain3D"
 ANCHOR = b"echo HMI_ORIGINAL_RUN_TEST;"   # в записи сценария, которая запускает iDrive
 
 
@@ -123,6 +124,20 @@ def original_font(folder, firmware, entries):
     return True
 
 
+def tyre_config(folder, firmware, entries):
+    """Где в этой версии iDrive лежат шины. False: не нашлись, плагин покажет вместо них "--"."""
+    text = ""
+    for e in entries:
+        if e["path"] == HMI:
+            try:
+                import tyres
+                text = tyres.config(firmware[e["absolute_offset"]:e["absolute_offset"] + e["size"]])
+            except ValueError as error:
+                print("Шины в этой прошивке не нашлись:", error)
+    (folder / "slot/tyres.cfg").write_text(text)
+    return bool(text)
+
+
 def build(emulator, folder, test=None):
     sys.path.insert(0, str(emulator / "tools"))
     from inspect_nbt_ifs import find_imagefs
@@ -134,6 +149,7 @@ def build(emulator, folder, test=None):
     data = source.read_bytes()
     entries = find_imagefs(data)["entries"]
     original_font(folder, data, entries)
+    tyre_config(folder, data, entries)
     entry = next(e for e in entries if e["path"] == "proc/boot/.startupscript")
     at = entry["absolute_offset"]
     script = folder / "startupscript.bin"

@@ -1,6 +1,7 @@
 #include "../core/telemetry.hpp"
 #include "../core/trip.hpp"
 #include "../core/tyres.hpp"
+#include "../core/tyre_memory.hpp"
 #include "check.hpp"
 using namespace nbts;
 static bool near(double a, double b, double e) { return fabs(a - b) <= e; }
@@ -128,6 +129,25 @@ int main() {
         CHECK(t.state(kRL) == Tyres::kLow);
         t.onJson("{\"fl\":2.5}");
         CHECK(t.state(kFL) == Tyres::kOk && !t.w[kFL].cold().ok && t.state(kFR) == Tyres::kNoData);
+    }
+    {   // шины из памяти iDrive: температура число - 40, давление число / 10
+        TyreMap m;
+        CHECK(m.parse("9900d30 97918d0 4e 56 0123\n") && m.pointer == 0x9900d30 && m.type == 0x97918d0 && m.temp == 0x4e && m.bar == 0x56);
+        uint8_t o[0x60] = {0xd0, 0x18, 0x79, 0x09};
+        static const int raw[8] = {60, 61, 62, 63, 24, 23, 25, 6};
+        for (int i = 0; i < 8; ++i) { o[0x4e + 2 * i] = raw[i]; o[0x4f + 2 * i] = 0; }
+        Tyres t;
+        CHECK(m.read(o, sizeof o, t) && near(t.w[kFL].temp.v, 20, 1e-9) && near(t.w[kRR].temp.v, 23, 1e-9) && near(t.w[kFR].bar.v, 2.3, 1e-9) && near(t.w[kRR].bar.v, 0.6, 1e-9));
+        CHECK(m.parse("9900d30 97918d0 4e 56 1032") && m.read(o, sizeof o, t) && near(t.w[kFL].bar.v, 2.3, 1e-9) && near(t.w[kFR].bar.v, 2.4, 1e-9));
+        o[0x56] = 0xfe; o[0x57] = 0xff; o[0x4e] = 0xff; o[0x4f] = 0xff;      // нет данных об одном колесе
+        CHECK(m.read(o, sizeof o, t) && !t.w[kFR].bar.ok && !t.w[kFR].temp.ok && t.w[kFL].bar.ok);
+        o[0x58] = 0; o[0x59] = 9;                                          // 230 бар: это не давление, всему объекту не верим
+        CHECK(!m.read(o, sizeof o, t) && !t.w[kFL].bar.ok && !t.w[kRR].temp.ok);
+        o[0x58] = 23; o[0x59] = 0; o[0] = 0;                               // не тот объект
+        CHECK(!m.read(o, sizeof o, t) && !t.w[kFL].bar.ok);
+        o[0] = 0xd0; CHECK(!m.read(o, 0x50, t));
+        static const char* const junk[] = {"", "9900d30", "0 97918d0 4e 56 0123", "9900d30 97918d0 4e 56 0122", "9900d30 97918d0 4e 56 012", "9900d30 97918d0 4e fff 0123", "zz 1 2 3 0123"};
+        for (size_t i = 0; i < sizeof junk / sizeof *junk; ++i) CHECK(!m.parse(junk[i]));
     }
     printf(bad ? "%d failed\n" : "telemetry: all passed\n", bad);
     return bad != 0;

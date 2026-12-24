@@ -24,7 +24,7 @@ CXX = [*COMMON, "-std=gnu++11", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe
 LINK = ["-nostdlib", "-Wl,--hash-style=sysv", "-Wl,-z,norelro", "-Wl,-z,now", "-s"]
 SHARED = [*LINK, "-shared", "-fPIC", f"-Wl,--version-script={HERE / 'exports.map'}"]
 # Всё, что мы вправе просить у libc прошивки. Новое имя: сначала убедиться, что оно там есть.
-LIBC = set("""ClockTime _init_libc access close dlopen dlsym exit fclose fgets fopen fprintf fread free fseek ftell ftruncate kill
+LIBC = set("""ClockTime _init_libc access close dlopen dlsym exit fclose fgets fopen fprintf fread free fseek ftell ftruncate getpid kill lseek
 malloc memcmp memcpy memmove memset mmap munmap open pathmgr_symlink pathmgr_unlink read rename snprintf spawn strcat strchr strcmp
 strcspn strlen strncmp strstr unlink usleep waitpid write""".split())
 
