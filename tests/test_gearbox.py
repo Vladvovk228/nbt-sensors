@@ -47,6 +47,13 @@ with tempfile.TemporaryDirectory() as t:
     assert found[0]["file"] == "GS8HP_X" and json.loads(json.dumps(found)) == found
 assert g.value(found[0], bytes([135])) == 85 and g.value(found[1], b"\3\3\x52") == 85 and g.value(found[1], b"\3\3") is None
 
+# настройка для плагина: только то, что он умеет разобрать (core/gearbox.hpp)
+real = {"file": "gs100a", "id": 0xDA12, "name": "STAT_GETRIEBEOELTEMPERATUR_WERT", "info": "", "unit": "Grad C", "at": 0, "kind": "unsigned int", "low": False, "mul": 1.0, "div": 1.0, "add": -48.0}
+flag = {**real, "id": 0x4407, "name": "STAT_SIGNAL_GETRIEBEOELTEMPERATUR", "unit": "0/1", "add": 0.0}
+assert g.config([flag, real], "169.254.1.2") == "169.254.1.2 6801 da12 0 2 100 -48\n"
+assert g.config([{**real, "kind": "unsigned char", "mul": 0.5, "at": 2}], "1.2.3.4") == "1.2.3.4 6801 da12 2 1 50 -48\n"
+assert g.config([flag], "1.2.3.4") is None and g.config([{**real, "low": True}], "1.2.3.4") is None and g.config([{**real, "kind": "float"}], "1.2.3.4") is None
+
 asked = []
 
 

@@ -25,13 +25,14 @@ LINK = ["-nostdlib", "-Wl,--hash-style=sysv", "-Wl,-z,norelro", "-Wl,-z,now", "-
 SHARED = [*LINK, "-shared", "-fPIC", f"-Wl,--version-script={HERE / 'exports.map'}"]
 # Всё, что мы вправе просить у libc прошивки. Новое имя: сначала убедиться, что оно там есть.
 LIBC = set("""ClockTime _init_libc access close dlopen dlsym exit fclose fgets fopen fprintf fread free fseek ftell ftruncate getpid kill lseek
-malloc memcmp memcpy memmove memset mmap munmap open pathmgr_symlink pathmgr_unlink read rename snprintf spawn strcat strchr strcmp
+malloc memcmp memcpy memmove memset mmap munmap open pathmgr_symlink pathmgr_unlink read rename signal snprintf spawn strcat strchr strcmp
 strcspn strlen strncmp strstr unlink usleep waitpid write""".split())
+SOCKET = set("connect fcntl recv recvfrom send sendto setsockopt socket".split())
 
 
 def check(path, exports, hmi=False):
     imports, found, sections = symbols(path.read_bytes())
-    extra = {i for i in imports if i not in LIBC and not (hmi and i.startswith(("_ZN3bmw", "_ZNK3bmw")))}
+    extra = {i for i in imports if i not in LIBC | SOCKET and not (hmi and i.startswith(("_ZN3bmw", "_ZNK3bmw")))}
     assert not extra, f"{path.name} просит лишнее: {sorted(extra)}"
     assert found == exports, f"{path.name}: наружу видно не то: {sorted(found)}"
     assert not sections & {".init_array", ".ctors", ".tdata", ".tbss", ".gnu.version_r"}, sections
@@ -51,15 +52,15 @@ def main():
         d.mkdir(parents=True)
     # пустышки с именами библиотек прошивки: остаётся запись, что они нужны, сами библиотеки берутся в машине
     needed = {}
-    for lib in ("libAppFramework.A.so", "libCoreFramework.A.so", "libc.so.3"):
+    for lib, names in (("libAppFramework.A.so", ()), ("libCoreFramework.A.so", ()), ("libc.so.3", LIBC | {"fcntl"}), ("libsocket.so.3", SOCKET - {"fcntl"})):
         source = OUT / (lib + ".c")
-        source.write_text("".join(f"void {n}(void) {{}}\n" for n in sorted(LIBC)) if lib == "libc.so.3" else "")
+        source.write_text("".join(f"void {n}(void) {{}}\n" for n in sorted(names)))
         needed[lib] = OUT / lib
         run("cc", "-target", "x86-linux-gnu", "-shared", "-nostdlib", "-ffreestanding", "-w", "-Wl,-soname," + lib, source, "-o", needed[lib])
     loader, main_so, service = plugin / f"lib{NAME}.so", slot / f"lib{NAME}Main.so", slot / "nbt_sensors"
     run("cc", *COMMON, "-std=gnu99", *SHARED, f"-Wl,-soname,{loader.name}", HERE / "loader.c", "-o", loader)
-    run("c++", *CXX, *SHARED, "-Wl,--no-as-needed", f"-Wl,-soname,{main_so.name}", HERE / "plugin.cpp", *needed.values(), "-o", main_so)
-    run("c++", *CXX, *LINK, "-no-pie", "-fPIC", "-Wl,-e,_start", "-Wl,--image-base=0x08048000", "-Wl,-z,stack-size=524288", "-Wl,-dynamic-linker,/usr/lib/ldqnx.so.2", HERE / "service.cpp", needed["libc.so.3"], "-o", service)
+    run("c++", *CXX, *SHARED, "-Wl,--no-as-needed", f"-Wl,-soname,{main_so.name}", HERE / "plugin.cpp", *[needed[n] for n in ("libAppFramework.A.so", "libCoreFramework.A.so", "libc.so.3")], "-o", main_so)
+    run("c++", *CXX, *LINK, "-no-pie", "-fPIC", "-Wl,-e,_start", "-Wl,--image-base=0x08048000", "-Wl,-z,stack-size=524288", "-Wl,-dynamic-linker,/usr/lib/ldqnx.so.2", HERE / "service.cpp", needed["libc.so.3"], needed["libsocket.so.3"], "-o", service)
     check(loader, {"pluginAppInfo"})
     check(main_so, {"pluginAppInfo"}, hmi=True)
     check(service, set())
@@ -76,11 +77,11 @@ def main():
     if a.test:
         t = OUT / "fake"
         shutil.rmtree(t, ignore_errors=True)
-        parts = [t / str(i) for i in (1, 2, 3)]
+        parts = [t / str(i) for i in (1, 2, 3, 4)]
         for d in parts:
             (d / "plugin").mkdir(parents=True)
         fake = [*CXX, "-DNBTS_FAKE", '-DNBTS_RAM="."', '-DNBTS_SLOT="plugin"', '-DNBTS_SHARED="shared"', "-DNBTS_PROVEN_MS=4000",
-                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-c"]
+                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-c"]
         musl = ["-target", "x86-linux-musl", "-static", "-mstackrealign", "-O1", "-Wall", "-Wno-unused-private-field"]
         run("c++", *fake, HERE / "plugin.cpp", "-o", t / "plugin.o")
         run("c++", *fake, HERE / "service.cpp", "-o", t / "service.o")

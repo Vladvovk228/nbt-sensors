@@ -5,6 +5,7 @@
 #include "../core/file.hpp"
 #include "../core/png.hpp"
 #include "../core/tyre_memory.hpp"
+#include "gearbox_link.hpp"
 
 #ifndef NBTS_ORPHAN_MS
 #define NBTS_ORPHAN_MS 30000   // столько без признаков жизни iDrive: выходим сами
@@ -92,12 +93,20 @@ int serve(Shared& m) {
     static Scene scene, shown;
     static Demo demo;
     static TyreReader tyres;
+    static GearboxLink gearbox;
     size_t size;
     const uint8_t* assets = readFile(NBTS_SLOT "/assets.bin", &size);
     Pack pack;
     if (!pack.open(assets, size)) { log("assets.bin is missing or damaged"); return 3; }
     demo.open();
     tyres.open(m.hmi);
+    signal(13, (void (*)(int))1);   // SIGPIPE не замечаем: шлюз мог закрыть связь
+    {
+        char line[96] = "";
+        size_t n = 0;
+        if (uint8_t* s = readFile(NBTS_SLOT "/gearbox.cfg", &n)) { memcpy(line, s, n < sizeof line - 1 ? n : sizeof line - 1); free(s); }
+        gearbox.open(line);
+    }
     log("drawing program started, demo", demo.on());
     const bool crash = demo.on() && fopen(NBTS_RAM "/nbt-sensors-crash", "r");   // испытание: emulator.py --test crash
 
@@ -141,6 +150,8 @@ int serve(Shared& m) {
                 app.second(now);
                 tyres.poll(now, app.tyres, log);
             }
+            // не на странице разгона и не в спящей машине: лишние вопросы не дали бы блокам уснуть
+            gearbox.poll(now, m.visible && m.page != 2 && m.heard && now / 1000 - (long long)m.heard < kQuietSec, app, log);
         }
         const uint32_t want = m.view;
         if (!m.visible || m.ready || (want == view && now - drawn < kDrawEveryMs)) continue;

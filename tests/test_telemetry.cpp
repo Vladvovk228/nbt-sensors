@@ -2,6 +2,8 @@
 #include "../core/trip.hpp"
 #include "../core/tyres.hpp"
 #include "../core/tyre_memory.hpp"
+#include "../core/gearbox.hpp"
+#include "../core/app.hpp"
 #include "check.hpp"
 using namespace nbts;
 static bool near(double a, double b, double e) { return fabs(a - b) <= e; }
@@ -148,6 +150,35 @@ int main() {
         o[0] = 0xd0; CHECK(!m.read(o, 0x50, t));
         static const char* const junk[] = {"", "9900d30", "0 97918d0 4e 56 0123", "9900d30 97918d0 4e 56 0122", "9900d30 97918d0 4e 56 012", "9900d30 97918d0 4e fff 0123", "zz 1 2 3 0123"};
         for (size_t i = 0; i < sizeof junk / sizeof *junk; ++i) CHECK(!m.parse(junk[i]));
+    }
+    {   // коробка: настройка, вопрос, ответ
+        GearboxQuery q;
+        CHECK(q.parse("169.254.12.34 6801 da12 0 2 100 -48\n") && !strcmp(q.ip, "169.254.12.34") && q.port == 6801 && q.did == 0xda12);
+        uint8_t ask[11];
+        q.question(ask);
+        static const uint8_t want[11] = {0, 0, 0, 5, 0, 1, 0xf4, 0x18, 0x22, 0xda, 0x12};   // 0x22: только прочитать
+        CHECK(!memcmp(ask, want, 11));
+        double c = 0;
+        static const uint8_t yes[] = {0, 0, 0, 7, 0, 1, 0x18, 0xf4, 0x62, 0xda, 0x12, 0, 0x60};
+        static const uint8_t echo[] = {0, 0, 0, 5, 0, 2, 0xf4, 0x18, 0x22, 0xda, 0x12};
+        static const uint8_t wait[] = {0, 0, 0, 5, 0, 1, 0x18, 0xf4, 0x7f, 0x22, 0x78};
+        static const uint8_t no[] = {0, 0, 0, 5, 0, 1, 0x18, 0xf4, 0x7f, 0x22, 0x31};
+        static const uint8_t other[] = {0, 0, 0, 7, 0, 1, 0x12, 0xf4, 0x62, 0xda, 0x12, 0, 0x60};
+        static const uint8_t ping[] = {0, 0, 0, 0, 0, 0x12}, busy[] = {0, 0, 0, 2, 0, 0x43, 0xf4, 0x18}, mad[] = {0x7f, 0, 0, 5, 0, 1, 0};
+        CHECK(q.answer(yes, sizeof yes, &c) == GearboxQuery::kValue && c == 48);
+        for (size_t n = 0; n < sizeof yes; ++n) CHECK(q.answer(yes, n, &c) == GearboxQuery::kMore);
+        CHECK(q.answer(echo, sizeof echo, &c) == GearboxQuery::kSkip && q.answer(wait, sizeof wait, &c) == GearboxQuery::kSkip && q.answer(other, sizeof other, &c) == GearboxQuery::kSkip);
+        CHECK(q.answer(no, sizeof no, &c) == GearboxQuery::kNo && q.answer(busy, sizeof busy, &c) == GearboxQuery::kNo && q.answer(mad, sizeof mad, &c) == GearboxQuery::kNo);
+        CHECK(q.answer(ping, sizeof ping, &c) == GearboxQuery::kPing);
+        CHECK(GearboxQuery::frame(yes) == 13 && GearboxQuery::frame(ping) == 6);
+        static const uint8_t cold[] = {0, 0, 0, 7, 0, 1, 0x18, 0xf4, 0x62, 0xda, 0x12, 0xff, 0xff};
+        CHECK(q.answer(cold, sizeof cold, &c) == GearboxQuery::kNo);        // такой температуры не бывает
+        static const char* const junk[] = {"", "1.2.3 6801 da12 0 2 100 -48", "1.2.3.4 0 da12 0 2 100 -48", "1.2.3.4 6801 da12 0 3 100 -48", "1.2.3.4 6801 da12 99 2 100 -48", "1.2.3.4 6801 da12 0 2 100"};
+        for (size_t i = 0; i < sizeof junk / sizeof *junk; ++i) CHECK(!q.parse(junk[i]) && !q.did);
+        App a;                                                             // коробка не продлевает жизнь остальным числам
+        a.feed("engine.temperature", "{\"temperature\":{\"engine\":80,\"oil\":81}}", 0);
+        a.gearbox(true, 48); CHECK(a.t.get(kAtf, 100).v == 48 && !a.t.get(kOil, 60000).ok);
+        a.gearbox(false, 0); CHECK(!a.t.get(kAtf, 100).ok);
     }
     printf(bad ? "%d failed\n" : "telemetry: all passed\n", bad);
     return bad != 0;

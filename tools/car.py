@@ -29,6 +29,7 @@ LOADER = "/usr/lib/ldqnx.so.2"
 WANTED = {
     "libAppFramework.A.so": ["/opt/hmi/lib"], "libCoreFramework.A.so": ["/opt/hmi/lib"],
     "libc.so.3": ["/lib", "/usr/lib", "/boot/lib", "/proc/boot", "/opt/sys/lib"],
+    "libsocket.so.3": ["/lib", "/usr/lib", "/opt/sys/lib", "/boot/lib", "/proc/boot"],
     "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/opt/hmi/bin/zipped", "/boot/bin", "/opt/hmi/bin", "/*/bin", "/opt/*/bin", "/opt/*/*/bin", "/fs/sda?/bin", "/fs/sda?/*/bin", "/fs/sda?/*/*/bin", "/proc/boot"],
 }
 OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa", "-oMACs=+hmac-sha1",

@@ -130,6 +130,9 @@ public:
         if (++n_ == 3) val_[kAccelLong].set((spd_[2] - spd_[0]) / 3.6 / ((when_[2] - when_[0]) / 1000.0) / 9.80665);
     }
 
+    // Не из CDS, поэтому жизнь остальным числам не продлевает
+    void setAtf(bool ok, double c) { if (ok) val_[kAtf].set(c); else val_[kAtf].clear(); }
+
 private:
     void put(int id, const char* json, const char* key, double lo, double hi) {
         double x;

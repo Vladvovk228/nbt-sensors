@@ -20,6 +20,7 @@ struct App {
     long long lastH;
     App() : s100(0, 100), s200(100, 200), nh(0), lastH(-kHistStep) {}
 
+    void gearbox(bool ok, double c) { t.setAtf(ok, c); }
     bool feed(const char* name, const char* json, long long ms) {
         if (!t.alive(ms)) tyres.clear();
         t.sourceAlive(ms);

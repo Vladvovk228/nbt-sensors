@@ -31,6 +31,7 @@ int getpid();
 off_type lseek(int, off_type, int);
 int read(int, void*, size_t);
 int kill(int, int);
+void (*signal(int, void (*)(int)))(int);
 int usleep(unsigned);
 int ClockTime(int id, const uint64_t* set, uint64_t* get);   /* нс; 2: время с запуска */
 }

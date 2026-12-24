@@ -100,6 +100,15 @@ def value(f, body):
     return round(struct.unpack_from(("<" if f["low"] else ">") + code, body, f["at"])[0] * f["mul"] / f["div"] + f["add"], 1)
 
 
+def config(good, ip):
+    """Строка gearbox.cfg для плагина или None. Берём первое поле в градусах, которое он сумеет разобрать."""
+    for f in good:
+        size, hundredths = struct.calcsize(SIZES[f["kind"]]), f["mul"] / f["div"] * 100
+        if re.search(r"C$", f["unit"]) and size <= 2 and not (f["low"] and size > 1) and hundredths == int(hundredths) > 0 and f["add"] == int(f["add"]):
+            return "%s %d %x %d %d %d %d\n" % (ip, PORT, f["id"], f["at"], size, hundredths, f["add"])
+    return None
+
+
 class Gateway:
     """Шлюз машины, порт 6801. Умеет одно: прочитать значение."""
 
@@ -196,6 +205,10 @@ def main():
                     print("  %04X %-44s %6.1f %s   байты %s" % (did, f["name"], value(f, body), f["unit"], body.hex()))
         if not good:
             raise SystemExit("Коробка не знает ни одного из найденных запросов")
+        line = config(good, ip)
+        if line:
+            RESULT.with_name("gearbox.cfg").write_text(line)
+            print("Настройка для плагина записана в", RESULT.with_name("gearbox.cfg"))
         print("Дальше раз в две секунды, остановка Ctrl+C")
         while True:
             bodies = {d: link.read(EGS, d) for d in dict.fromkeys(f["id"] for f in good)}

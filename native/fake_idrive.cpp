@@ -1,5 +1,5 @@
 // Поддельный iDrive для проверки плагина на ПК: тот же 32-битный код, та же раскладка классов, вместо BMW эта программа.
-//   cd папка; fake_idrive <номер проверки 1..3>    в папке assets.bin и nbt_sensors; кадры складывает туда же
+//   cd папка; fake_idrive <номер проверки 1..4>    в папке assets.bin и nbt_sensors; кадры складывает туда же
 #include "hmi.hpp"
 #include "../tests/check.hpp"
 #include <stdlib.h>
@@ -11,6 +11,9 @@
 extern "C" PluginAppInfo pluginAppInfo;
 
 #include "fake_qnx.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <dirent.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -103,10 +106,11 @@ static void reset() { actions.clear(); focus.clear(); cds.clear(); queue.clear()
 static void life();
 static void crashes();
 static void damage();
+static void gearbox();
 int main(int, char** argv) {
     dir = ".";
     const int part = atoi(argv[1]);
-    if (part == 1) life(); else if (part == 2) crashes(); else damage();
+    if (part == 1) life(); else if (part == 2) crashes(); else if (part == 3) damage(); else gearbox();
     CHECK(waitpid(-1, 0, WNOHANG) == -1);
     printf(bad ? "%d failed\n" : "plugin %d: all passed\n", bad ? bad : part);
     return bad != 0;
@@ -197,6 +201,53 @@ static void crashes() {
     CHECK(last() == empty);
     pluginAppInfo.destroy(a);
 
+}
+
+// Поддельный шлюз и коробка: отвечает на questions вопросов, затем молчит. Чужие вопросы записывает.
+static int gateway(int port, int questions) {
+    const pid_t p = fork();
+    if (p) { usleep(200000); return p; }
+    int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sockaddr_in a = sockaddr_in();
+    a.sin_family = AF_INET; a.sin_port = htons(port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(s, (sockaddr*)&a, sizeof a) || listen(s, 4)) _exit(1);
+    for (int asked = 0;;) {
+        const int c = accept(s, 0, 0);
+        unsigned char b[64];
+        for (int n; (n = recv(c, b, sizeof b, 0)) > 0;) {
+            FILE* f = fopen("gateway.log", "a");
+            for (int i = 0; i < n; ++i) fprintf(f, "%02x", b[i]);
+            fprintf(f, "\n"); fclose(f);
+            if (n != 11 || ++asked > questions) continue;
+            static const unsigned char part1[] = {0, 0, 0, 5, 0, 2, 0xf4, 0x18, 0x22, 0xda, 0x12, 0, 0, 0, 5, 0, 1, 0x18, 0xf4, 0x7f, 0x22, 0x78, 0, 0, 0, 7, 0, 1, 0x18}, part2[] = {0xf4, 0x62, 0xda, 0x12, 0, 0x60};
+            send(c, part1, sizeof part1, 0); usleep(150000); send(c, part2, sizeof part2, 0);
+        }
+        close(c);
+    }
+}
+static void gearbox() {
+    bmw::PluginApp* a;
+    copy("assets.bin", "plugin/assets.bin"); program("nbt_sensors");
+    FILE* f = fopen("plugin/gearbox.cfg", "w"); fputs("127.0.0.1 16801 da12 0 2 100 -48\n", f); fclose(f);
+    int g = gateway(16801, 2);
+    a = create(); run(3600);
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(1500);
+    CHECK(text("gateway.log").empty());                       // страница закрыта: коробку не тревожим
+    setFocus(true); run(2500);
+    const std::string some = last("p-gearbox.png");
+    CHECK(text("gateway.log").find("000000050001f41822da12") == 0 && text("nbt-sensors-svc.log").find("gearbox: first answer, C 48") != std::string::npos);
+    run(6500);                                                // третий вопрос без ответа
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(500);
+    CHECK(alive(lastPid) && last() != some);                  // число пропало, а не застыло
+    CHECK(text("nbt-sensors-svc.log").find("gearbox: no answer") != std::string::npos);
+    setFocus(false); run(1000);
+    const std::string before = text("gateway.log"); run(4000);
+    CHECK(text("gateway.log") == before);
+    for (size_t i = 0; i < before.size(); i += 23) CHECK(before.compare(i, 22, "000000050001f41822da12") == 0);   // ушли только вопросы
+    pluginAppInfo.destroy(a);
+    kill(g, SIGKILL); waitpid(g, 0, 0);
+    unlink("plugin/gearbox.cfg");
 }
 
 static void damage() {
