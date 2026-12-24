@@ -7,13 +7,14 @@
 import argparse
 import pathlib
 import shutil
-import struct
 import subprocess
 import sys
 import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from elf import symbols
 OUT = ROOT / "build"        # plugin/: то, что грузит iDrive; slot/: одна версия плагина
 NAME = "NbtSensors"
 COMMON = ["-target", "x86-linux-gnu", "-mcpu=pentium4", "-mstackrealign", "-O2", "-Wall", "-Wextra", "-fno-stack-protector", "-fno-math-errno",
@@ -28,25 +29,8 @@ malloc memcmp memcpy memmove memset mmap munmap open pathmgr_symlink pathmgr_unl
 strcspn strlen strncmp strstr unlink usleep waitpid write""".split())
 
 
-def symbols(path):
-    """Имена из таблицы динамических символов ELF32: (импорт, экспорт), и запрещённые разделы."""
-    d = path.read_bytes()
-    assert d[:7] == b"\x7fELF\1\1\1" and struct.unpack_from("<HH", d, 16) in ((3, 3), (2, 3)), "не 32-битный файл x86"
-    off, size, count, names = struct.unpack_from("<I", d, 32)[0], *struct.unpack_from("<HHH", d, 46)
-    sec = [struct.unpack_from("<10I", d, off + i * size) for i in range(count)]
-    text = lambda base, i: d[base + i:d.index(b"\0", base + i)].decode()
-    imports, exports = set(), set()
-    for s in sec:
-        if s[1] == 11:   # SHT_DYNSYM
-            strings = sec[s[6]][4]
-            for i in range(s[4] + 16, s[4] + s[5], 16):
-                n, _, _, info, _, shndx = struct.unpack_from("<IIIBBH", d, i)
-                (exports if shndx else imports).add(text(strings, n))
-    return imports, exports, {text(sec[names][4], s[0]) for s in sec}
-
-
 def check(path, exports, hmi=False):
-    imports, found, sections = symbols(path)
+    imports, found, sections = symbols(path.read_bytes())
     extra = {i for i in imports if i not in LIBC and not (hmi and i.startswith(("_ZN3bmw", "_ZNK3bmw")))}
     assert not extra, f"{path.name} просит лишнее: {sorted(extra)}"
     assert found == exports, f"{path.name}: наружу видно не то: {sorted(found)}"
