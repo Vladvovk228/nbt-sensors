@@ -13,9 +13,9 @@
       </pluginAppConnector>
     </dependencies>
     <parameters>
-      <DescFile>/var/opt/hmi/data/rw/Plugins/NbtSensors/NbtSensors.xml</DescFile>
-      <TextDBFile>/var/opt/hmi/data/rw/Plugins/NbtSensors/NbtSensors_Texts.zip</TextDBFile>
-      <ImageDBFile>/var/opt/hmi/data/rw/Plugins/NbtSensors/NbtSensors_Images.zip</ImageDBFile>
+      <DescFile>/fs/ram3/nbt-sensors-slot/NbtSensors.xml</DescFile>
+      <TextDBFile>/fs/ram3/nbt-sensors-slot/NbtSensors_Texts.zip</TextDBFile>
+      <ImageDBFile>/fs/ram3/nbt-sensors-slot/NbtSensors_Images.zip</ImageDBFile>
     </parameters>
   </config>
 </plugin>

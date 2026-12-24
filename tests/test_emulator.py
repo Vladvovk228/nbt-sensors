@@ -33,8 +33,15 @@ new = out[len(a):len(a) + size]
 assert size % 4 == 0 and len(out) == len(data) - len(b) + size
 assert new[2:4] == b[2:4] and new.index(b"NbtSensors") < new.index(e.ANCHOR)   # плагин на месте до старта iDrive
 assert new.count(e.ANCHOR) == 1 and b" run HmiMain3D\0" in new
-for name in e.FILES:
+for name in e.PLUGIN + e.SLOT + tuple(e.BIG):
     assert name.encode() in new, name
+assert b"NbtSensorsRT/slot-a" in new and b"slot-b/" not in new and b"crash" not in new and b"usb0" not in new
+texts = {t: e.patch_startup(data, t) for t in e.TESTS}      # испытания защиты
+assert b"echo x > /fs/ram3/nbt-sensors-crash" in texts["crash"]
+assert b"echo 1 > /var/opt/hmi/data/rw/NbtSensorsRT/slot-a/tries" in texts["fallback"] and b"slot-b/;" in texts["fallback"]
+assert b"echo x > /fs/usb0/disable_sensors.txt" in texts["stick"]
+with zipfile.ZipFile(e.DIST) as z:                          # в dist есть всё, что кладём в прошивку
+    assert set(z.namelist()) == {"plugin/" + f for f in e.PLUGIN} | {"slot/" + f for f in e.SLOT} | {"slot/assets.bin", "demo.log", "art.bin"}
 assert fails(out)                       # второй раз не вставляется
 assert fails(a + c)                     # записи запуска iDrive нет
 assert fails(a + b + b + c)             # или она не одна
@@ -55,11 +62,12 @@ entry = {"path": e.FONT, "absolute_offset": 4, "size": len(ttf)}
 with tempfile.TemporaryDirectory() as t:
     t = pathlib.Path(t)
     (t / "art.bin").write_bytes(art)
+    (t / "slot").mkdir()
     for found, body in (([], firmware), ([entry], b"head" + b"x" * len(ttf))):
-        (t / "assets.bin").write_bytes(b"ready")
-        assert e.original_font(t, body, found) is False and (t / "assets.bin").read_bytes() == b"ready"
+        (t / "slot/assets.bin").write_bytes(b"ready")
+        assert e.original_font(t, body, found) is False and (t / "slot/assets.bin").read_bytes() == b"ready"
     assert e.original_font(t, firmware, [entry]) is True
-    assert (t / "assets.bin").read_bytes() == fonts.build(art, ttf)
+    assert (t / "slot/assets.bin").read_bytes() == fonts.build(art, ttf)
 
 with tempfile.TemporaryDirectory() as t:   # папка эмулятора: нет, неполная, заглушка Git LFS
     t = pathlib.Path(t)

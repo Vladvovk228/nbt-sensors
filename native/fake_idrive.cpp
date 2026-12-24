@@ -1,5 +1,5 @@
 // Поддельный iDrive для проверки плагина на ПК: тот же 32-битный код, та же раскладка классов, вместо BMW эта программа.
-//   fake_idrive <папка>    в папке assets.bin; кадры складывает туда же
+//   cd папка; fake_idrive <номер проверки 1..3>    в папке assets.bin и nbt_sensors; кадры складывает туда же
 #include "hmi.hpp"
 #include "../tests/check.hpp"
 #include <stdlib.h>
@@ -10,11 +10,22 @@
 #include <unistd.h>
 extern "C" PluginAppInfo pluginAppInfo;
 
-extern "C" int ClockTime(int id, const uint64_t*, uint64_t* get) {
-    long t[2] = {0, 0};
-    syscall(265, 1, t);   // clock_gettime, CLOCK_MONOTONIC, i386
-    *get = id == 2 ? t[0] * 1000000000ull + t[1] : 0;
-    return 0;
+#include "fake_qnx.h"
+#include <dirent.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+static int spawned = 0, lastPid = 0;
+extern "C" int spawn(const char* path, int n, const int* fds, const void*, char* const argv[], char* const envp[]) {
+    // как QNX: ошибка сразу, если файл не программа
+    FILE* f = fopen(path, "rb");
+    char h[4] = {0};
+    if (f) { if (fread(h, 1, 4, f) != 4) h[0] = 0; fclose(f); }
+    ++spawned;
+    if (memcmp(h, "\x7f" "ELF", 4)) return -1;
+    const pid_t p = fork();
+    if (!p) { for (int i = 0; i < n; ++i) dup2(fds[i], i); for (int i = n; i < 64; ++i) close(i); execve(path, argv, envp); _exit(99); }
+    return lastPid = p;
 }
 static long long now() { uint64_t n; ClockTime(2, 0, &n); return n / 1000000; }
 
@@ -79,18 +90,34 @@ static void copy(const char* from, const char* to) {
     if (a) fclose(a);
     fclose(b);
 }
+static void program(const char* from) { copy(from, "plugin/nbt_sensors"); chmod((dir + "/plugin/nbt_sensors").c_str(), 0755); }
+static std::string text(const char* name) { std::string s; FILE* f = fopen((dir + "/" + name).c_str(), "r"); char b[4096]; size_t n; while (f && (n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); if (f) fclose(f); return s; }
+static std::string proc(int pid) { const std::string d = dir; dir = "/proc/" + std::to_string(pid); const std::string s = text("stat"); dir = d; return s; }
+static bool alive(int pid) { return pid > 0 && !kill(pid, 0) && proc(pid).find(") Z") == std::string::npos; }
 static bmw::PluginApp* create() {
     static int d, b;
     return pluginAppInfo.create(reinterpret_cast<bmw::IDispatcher&>(d), "NbtSensors", reinterpret_cast<bmw::Bundle&>(b), reinterpret_cast<bmw::Bundle&>(b));
 }
 static void reset() { actions.clear(); focus.clear(); cds.clear(); queue.clear(); images.clear(); }
 
+static void life();
+static void crashes();
+static void damage();
 int main(int, char** argv) {
-    dir = argv[1];
+    dir = ".";
+    const int part = atoi(argv[1]);
+    if (part == 1) life(); else if (part == 2) crashes(); else damage();
+    CHECK(waitpid(-1, 0, WNOHANG) == -1);
+    printf(bad ? "%d failed\n" : "plugin %d: all passed\n", bad ? bad : part);
+    return bad != 0;
+}
+
+static std::string empty;
+static void life() {
     unlink((dir + "/nbt-sensors-demo.log").c_str());
 
     // обычная жизнь
-    copy("assets.bin", "plugin/assets.bin");
+    copy("assets.bin", "plugin/assets.bin"); program("nbt_sensors");
     bmw::PluginApp* a = create();
     CHECK(a && apps == 1 && started == 1 && !strcmp(pluginAppInfo.name, "NbtSensors"));
     CHECK(create() == 0);   // второй экземпляр не создаётся
@@ -103,7 +130,7 @@ int main(int, char** argv) {
     setFocus(true); run(700);
     CHECK(last().size() > 24 && (unsigned char)last()[18] * 256 + (unsigned char)last()[19] == 945);   // ширина в заголовке PNG
     CHECK(frames() == 1 && last("p-nodata.png").compare(1, 3, "PNG") == 0);
-    const std::string empty = last();
+    empty = last();
     send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}");
     send("sensors.battery", "{\"battery\":87}");
     send("driving.speedActual", "{\"speedActual\":0}");
@@ -131,6 +158,54 @@ int main(int, char** argv) {
     const size_t gone = frames();
     run(700);
     CHECK(frames() == gone && strings == 0);
+    CHECK(waitpid(-1, 0, WNOHANG) == -1 && access((dir + "/shared").c_str(), F_OK));   // ни процесса, ни памяти не осталось
+    CHECK(text("plugin/tries") == "0" && text("plugin/proven") == "yes\n");             // версия проработала: отметки загрузчику
+
+}
+
+static void crashes() {
+    bmw::PluginApp* a;
+    copy("assets.bin", "plugin/assets.bin"); program("nbt_sensors");
+    a = create(); setFocus(true); run(700); empty = last(); CHECK(!empty.empty());
+    pluginAppInfo.destroy(a);
+    // программа рисования погибает: iDrive жив, на экране "Нет данных", потом всё само возвращается
+    reset(); unlink((dir + "/plugin/tries").c_str()); spawned = 0;
+    a = create(); setFocus(true); run(3600);
+    CHECK(text("plugin/tries").empty() || text("plugin/tries") == "0");
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(1500);
+    const std::string good = last();
+    CHECK(good != empty && spawned == 1);
+    kill(lastPid, SIGKILL); run(300);
+    CHECK(last() == empty);
+    run(2500);
+    CHECK(spawned == 2 && last() != empty && alive(lastPid));   // данные вернулись, хотя машина их не повторяла
+    kill(lastPid, SIGSTOP); run(4500);                          // зависла
+    CHECK(spawned == 3 && last() != empty);
+    for (int i = 0; i < 6; ++i) { if (alive(lastPid)) kill(lastPid, SIGKILL); run(1500); }
+    CHECK(spawned == 4 && last() == empty);                     // после трёх перезапусков сдаётся до следующего включения
+    setFocus(false); run(200); setFocus(true); run(300);
+    CHECK(last() == empty);
+    pluginAppInfo.destroy(a);
+
+}
+
+static void damage() {
+    bmw::PluginApp* a;
+    copy("assets.bin", "plugin/assets.bin");
+    // вместо программы мусор
+    reset(); spawned = 0; program("synthetic.log");
+    a = create(); setFocus(true); run(6000);
+    CHECK(a && spawned == 4 && frames() == 0);
+    pluginAppInfo.destroy(a);
+    program("nbt_sensors");
+
+    // iDrive исчез, не попрощавшись: программа уходит сама
+    reset(); a = create(); run(500);
+    const int orphan = lastPid;
+    CHECK(alive(orphan));
+    usleep(3500000);
+    CHECK(!alive(orphan));
+    pluginAppInfo.destroy(a);
 
     // демо-запись вместо машины
     reset(); copy("synthetic.log", "nbt-sensors-demo.log");
@@ -142,12 +217,10 @@ int main(int, char** argv) {
 
     // ресурсы испорчены: пустая страница, но iDrive жив
     reset(); { FILE* f = fopen((dir + "/plugin/assets.bin").c_str(), "wb"); fputs("NBTS junk", f); fclose(f); }
-    a = create(); CHECK(a != 0); run(300); setFocus(true); send("engine.temperature", "{}"); run(700);
+    a = create(); CHECK(a != 0); run(300); setFocus(true); send("engine.temperature", "{}"); run(1500);
     CHECK(frames() == 0);
     pluginAppInfo.destroy(a);
     reset(); unlink((dir + "/plugin/assets.bin").c_str());
     a = create(); setFocus(true); run(300); CHECK(a && frames() == 0); pluginAppInfo.destroy(a);
     CHECK(apps == 0);
-    printf(bad ? "%d failed\n" : "plugin: all passed\n", bad);
-    return bad != 0;
 }

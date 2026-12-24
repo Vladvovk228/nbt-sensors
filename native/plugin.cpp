@@ -1,20 +1,15 @@
-// Плагин iDrive "Датчики" для NBT (iDrive 4, QNX 6.5, x86).
-//
-// Поток iDrive: принимает данные CDS и нажатия, показывает готовые кадры. Не рисует и не ждёт.
-// Наш поток: считает (core/app.hpp), рисует (core/screen.hpp), сжимает. Кадр передаёт через g_frame.
-//
-// ПОКА ТОЛЬКО ДЛЯ ЭМУЛЯТОРА. Для машины нужны ещё загрузчик с откатом и отключением флешкой (docs/ARCHITECTURE.md).
+// Плагин iDrive "Датчики" для NBT (iDrive 4, QNX 6.5, x86). Часть, которая живёт внутри iDrive, поэтому делает мало:
+// подписывается на данные CDS, показывает готовые кадры, следит за программой nbt_sensors, где весь расчёт и рисование.
+// Загружает его native/loader.c, он же не даст запустить версию, которая роняет iDrive.
 #include "hmi.hpp"
-#include "qnx.h"
+#include "shared.hpp"
 #include "../core/file.hpp"
-#include "../core/png.hpp"
-#include "../core/screen.hpp"
 
-#ifndef NBTS_DIR
-#define NBTS_DIR "/var/opt/hmi/data/rw/Plugins/NbtSensors"
+#ifndef NBTS_PROVEN_MS
+#define NBTS_PROVEN_MS 120000   // столько без сбоя: версия рабочая
 #endif
-#ifndef NBTS_RAM
-#define NBTS_RAM "/fs/ram3"
+#ifndef NBTS_STALE_MS
+#define NBTS_STALE_MS 15000     // столько без признаков жизни программы: убить и запустить снова
 #endif
 
 // Память плагин берёт только malloc; эти двое нужны компилятору для виртуальных классов
@@ -27,198 +22,183 @@ using namespace nbts;
 
 namespace {
 
+enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kFirstIcon = 31, kFrameModel = 210 };   // NbtSensors.xml
+enum { kTickMs = 100, kSubscribeAfterMs = 3000, kRestarts = 3, kHealthyMs = 600000 };
+
 // Место под объект без конструктора при загрузке библиотеки: объекты создаёт create()
 template <class T> struct Place {
     char bytes[sizeof(T)] __attribute__((aligned(16)));
     T& operator*() { return *reinterpret_cast<T*>(bytes); }
 };
+Place<Log> g_logPlace;
+void log(const char* text, long value = 0) { (*g_logPlace)(text, value); }
 
-enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kButtons = kPages, kFirstIcon = 31, kFrameModel = 210 };   // NbtSensors.xml
-enum { kDrawEveryMs = 500, kSubscribeAfterMs = 3000, kQuietMs = 60000, kDemoSpeed = 4 };
+Shared* g_shared = 0;
+bmw::PluginApp* g_app = 0;
 
-long long nowMs() { uint64_t n = 0; ClockTime(2, 0, &n); return (long long)(n / 1000000); }
+// ---- Данные машины. Последнее значение держим и у себя: пригодится, если очередь полна или программа запущена заново ----
 
-int g_logged = 0;
-void log(const char* text, long value = 0) {
-    if (g_logged >= 200) return;
-    ++g_logged;
-    if (FILE* f = fopen(NBTS_RAM "/nbt-sensors.log", "a")) {
-        fprintf(f, "NBT_SENSORS %lld %s %ld\n", nowMs(), text, value);
-        fclose(f);
-    }
-}
+Sample g_last[kProperties];
+bool g_unsent[kProperties];
 
-// ---- Данные машины: последнее значение каждого свойства, скорость с историей (нужна для замера разгона) ----
-
-const char* const kNames[] = {"driving.speedActual", "driving.gear", "engine.temperature", "sensors.temperatureExterior", "sensors.fuel", "sensors.battery"};
-enum { kProperties = sizeof kNames / sizeof *kNames, kSpeedRing = 32 };
-struct Sample { long long ms; bool fresh; char json[160]; };
-Sample g_last[kProperties], g_speed[kSpeedRing];
-unsigned g_speedIn = 0, g_speedOut = 0;
-long long g_lastEvent = -1;
-pthread_mutex_t g_mutex;
-
-void copyText(const bmw::BasicString<unsigned short>& v, char* out, size_t size) {
-    const unsigned short* p = *reinterpret_cast<const unsigned short* const*>(&v);
-    size_t n = 0;
-    for (; p && p[n] && n < size - 1; ++n) out[n] = p[n] < 0x80 ? (char)p[n] : '?';
-    out[n] = 0;
-}
-bool onCds(void* object, const bmw::BasicString<unsigned short>& v) {
-    const int i = (int)((Sample*)object - g_last);
-    Sample s;
-    s.ms = nowMs(); s.fresh = true;
-    copyText(v, s.json, sizeof s.json);
-    pthread_mutex_lock(&g_mutex);
-    g_lastEvent = s.ms;
-    g_last[i] = s;
-    if (i == 0) {
-        g_speed[g_speedIn++ % kSpeedRing] = s;
-        if (g_speedIn - g_speedOut > kSpeedRing) g_speedOut = g_speedIn - kSpeedRing;   // рисование отстало: теряем старые
-    }
-    pthread_mutex_unlock(&g_mutex);
+bool send(int i) {
+    Shared& m = *g_shared;
+    if (m.in - m.out >= kRing) return false;
+    m.ring[m.in % kRing] = g_last[i];
+    __sync_synchronize();
+    ++m.in;
     return true;
 }
-// false: больше нечего брать
-bool take(int* property, Sample* s) {
-    bool got = false;
-    pthread_mutex_lock(&g_mutex);
-    if (g_speedOut != g_speedIn) { *s = g_speed[g_speedOut++ % kSpeedRing]; *property = 0; got = true; }
-    for (int i = 1; i < kProperties && !got; ++i) if (g_last[i].fresh) { *s = g_last[i]; g_last[i].fresh = false; *property = i; got = true; }
-    pthread_mutex_unlock(&g_mutex);
-    return got;
+bool onCds(void* object, const bmw::BasicString<unsigned short>& v) {
+    Sample& s = *(Sample*)object;
+    const unsigned short* p = *reinterpret_cast<const unsigned short* const*>(&v);
+    size_t n = 0;
+    for (; p && p[n] && n < sizeof s.json - 1; ++n) s.json[n] = p[n] < 0x80 ? (char)p[n] : '?';
+    s.json[n] = 0;
+    s.ms = nowMs();
+    g_shared->heard = (uint32_t)(s.ms / 1000);
+    g_unsent[s.property] = !send(s.property);
+    return true;
 }
-
-// ---- Обмен кадрами ----
-
-struct Frame { volatile int ready; unsigned size; uint8_t png[kViewW * kViewH * 4 + 1000]; };
-Frame g_frame;                    // ready 0: пишет наш поток, 1: показывает iDrive
-volatile int g_stop = 0, g_page = 0, g_visible = 0;
-volatile unsigned g_view = 0;     // растёт при открытии страницы и смене раздела: кадр нужен сразу
-
-// ---- Наш поток ----
-
-Place<App> g_state;                // поездка
-Place<Scene> g_scene, g_shown;
-Canvas g_canvas;
-uint8_t* g_assets = 0;
-size_t g_assetsSize = 0;
-
-class Demo {   // запись вместо машины: файл кладёт tools/emulator.py, в машине его нет
-public:
-    Demo() : f_(0), next_(-1), start_(0) {}
-    bool open() { f_ = fopen(NBTS_RAM "/nbt-sensors-demo.log", "r"); return f_ != 0; }
-    void close() { if (f_) fclose(f_); f_ = 0; }
-    bool on() const { return f_ != 0; }
-    long long advance(App& a, long long now) {   // время внутри записи
-        if (next_ < 0) { a = App(); start_ = now; next_ = 0; }
-        const long long t = (now - start_) * kDemoSpeed;
-        char b[256];
-        while (next_ <= t) {
-            if (!fgets(b, sizeof b, f_)) { fseek(f_, 0, SEEK_SET); next_ = -1; break; }   // с начала
-            b[strcspn(b, "\r\n")] = 0;
-            if (b[0] == '@') {
-                const char* e;
-                const double number = parseNumber(b + 1 + (b[1] == ' '), &e);
-                const long long at = (long long)(number * 1000 + 0.5);
-                if (at / 1000 != next_ / 1000) a.second(next_);
-                next_ = at;
-            } else if (char* sp = strchr(b, ' ')) { *sp = 0; a.feed(b, sp + 1, next_); }
-        }
-        return next_ < 0 ? t : next_;
-    }
-private:
-    FILE* f_;
-    long long next_, start_;
-};
-Place<Demo> g_demo;
-
-void* worker(void*) {
-    App& app = *g_state;
-    Demo& demo = *g_demo;
-    Scene &scene = *g_scene, &shown = *g_shown;
-    Pack pack;
-    if (!pack.open(g_assets, g_assetsSize)) { log("assets.bin is missing or damaged, nothing to draw"); return 0; }
-    if (demo.on()) log("demo recording instead of the car, speed", kDemoSpeed);
-    unsigned view = g_view - 1;
-    long long drawn = -kDrawEveryMs, second = -1;
-    int frames = 0;
-    for (; !g_stop; usleep(50000)) {
-        const long long now = nowMs();
-        long long ms = now;
-        if (demo.on()) ms = demo.advance(app, now);
-        else {
-            int i;
-            Sample s;
-            while (take(&i, &s)) app.feed(kNames[i], s.json, s.ms);
-            if (now / 1000 != second) {
-                second = now / 1000;
-                pthread_mutex_lock(&g_mutex);
-                const long long heard = g_lastEvent;
-                pthread_mutex_unlock(&g_mutex);
-                if (heard >= 0 && now - heard < kQuietMs) app.t.sourceAlive(now);   // CDS молчит, пока ничего не меняется
-                app.second(now);
-            }
-        }
-        const unsigned want = g_view;
-        if (!g_visible || g_frame.ready || (want == view && now - drawn < kDrawEveryMs)) continue;
-        const int page = g_page;
-        buildScene(app, ms, page, scene);
-        if (want == view && scene.same(shown)) continue;
-        shown = scene;
-        if (!drawScene(pack, scene, g_canvas)) log("a letter or a picture is missing in assets.bin, page", page);
-        g_frame.size = (unsigned)pngEncode(g_canvas, g_frame.png, sizeof g_frame.png, kViewX, kViewY, kViewW, kViewH);
-        view = want;
-        drawn = now;
-        if (++frames <= 5 || frames % 100 == 0) { log("frame, KB", g_frame.size / 1024); log("  took ms", (long)(nowMs() - now)); }
-        __sync_synchronize();
-        g_frame.ready = g_frame.size != 0;
-    }
-    return 0;
-}
-
-// ---- Поток iDrive ----
-
-bmw::PluginApp* g_app = 0;
-Place<bmw::PluginApp> g_appPlace;
-pthread_t g_thread;
-bool g_threadRuns = false, g_subscribed = false;
-long long g_created = 0;
-int g_buttons[kButtons] = {0, 1, 2};
-
 void subscribe(bool on) {
     for (int i = 0; i < kProperties; ++i) {
-        bmw::BasicString<char> name(kNames[i]);
-        bmw::CdsDelegate d = {&g_last[i], &onCds};
+        bmw::BasicString<char> name(propertyName(i));
+        const bmw::CdsDelegate d = {&g_last[i], &onCds};
         if (on) g_app->cdsAddPropertyChangedEventHandler(name, 0, d); else g_app->cdsRemovePropertyChangedEventHandler(name);
     }
-    g_subscribed = on;
 }
+
+// ---- Картинки ----
+
+uint8_t *g_assets = 0, *g_empty = 0;
+size_t g_assetsSize = 0;
+unsigned g_emptySize = 0;
+
+void show(unsigned model, const uint8_t* png, size_t size) { const bmw::Image i(png, (unsigned)size); g_app->updateModel(model, i); }
 
 // Значки разделов. Те, что посланы до открытия страницы, iDrive не показывает (эмулятор, 24.12.2026): шлём и при открытии.
 void sendIcons() {
     Pack pack;
     if (!pack.open(g_assets, g_assetsSize)) return;
-    for (int i = 0; i < kButtons; ++i) {
+    for (int i = 0; i < kPages; ++i) {
         char icon[8];
         size_t n;
         snprintf(icon, sizeof icon, "icon%d", i);
-        if (const uint8_t* png = pack.blob(icon, &n)) { const bmw::Image image(png, (unsigned)n); g_app->updateModel(kFirstIcon + i, image); }
+        if (const uint8_t* png = pack.blob(icon, &n)) show(kFirstIcon + i, png, n);
     }
+}
+void showEmpty() { if (g_empty && g_shared->visible) show(kFrameModel, g_empty, g_emptySize); }   // старые числа не оставляем
+
+// ---- Программа nbt_sensors ----
+
+class Service {
+public:
+    Service() : pid_(0), failures_(0), beat_(0), seen_(0), started_(0) {}
+
+    void tick(long long now) {
+        Shared& m = *g_shared;
+        if (pid_ > 0) {
+            int status = 0;
+            const int r = waitpid(pid_, &status, kNoHang);
+            if (r) {   // закончилась (или её уже кто-то дождался): номер больше не наш, kill по нему нельзя
+                pid_ = 0;
+                m.ready = 0;
+                ++failures_;
+                log("drawing program ended, status", status);
+                log("  failures", failures_);
+                if (failures_ > kRestarts) log("giving up until the next start");
+                showEmpty();
+            } else if (m.serviceBeat != beat_) {
+                beat_ = m.serviceBeat; seen_ = now;
+                if (failures_ && now - started_ > kHealthyMs) failures_ = 0;
+            } else if (now - seen_ > NBTS_STALE_MS) { log("drawing program hangs, killing it"); kill(pid_, kSigKill); seen_ = now; }
+        }
+        if (pid_ <= 0 && failures_ <= kRestarts && now - started_ > 1000) start(now);
+    }
+    bool running() const { return pid_ > 0; }
+
+    void stop() {
+        g_shared->stop = 1;
+        for (int i = 0; pid_ > 0 && i < 40; ++i) {
+            int status;
+            if (waitpid(pid_, &status, kNoHang)) { pid_ = 0; break; }
+            if (i == 20) kill(pid_, kSigKill);   // секунды хватит на любой кадр
+            usleep(50000);
+        }
+    }
+
+private:
+    void start(long long now) {
+        Shared& m = *g_shared;
+        m.ready = 0; m.out = m.in; ++m.view;
+        // значения действуют и сейчас: со старым временем новая программа сочла бы их пропавшими
+        for (int i = 0; i < kProperties; ++i) if (g_last[i].ms) { g_last[i].ms = now; g_unsent[i] = true; }
+        started_ = seen_ = now;
+        beat_ = m.serviceBeat;
+        const int null = open("/dev/null", kReadWrite);
+        const int fds[3] = {null, null, null};   // только эти: файлы iDrive программе не достаются
+        Inheritance how;
+        memset(&how, 0, sizeof how);
+        how.flags = kSpawnNewGroup | kSpawnSetMask | kSpawnSetDefaults;
+        how.defaults[0] = how.defaults[1] = 0xFFFFFFFFu;
+        char path[] = NBTS_SLOT "/nbt_sensors", shared[] = NBTS_SHARED;
+        char lib[] = "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib";   // LD_PRELOAD iDrive не передаём
+        char* const argv[] = {path, shared, 0};
+        char* const env[] = {lib, 0};
+        pid_ = null < 0 ? -1 : spawn(path, 3, fds, &how, argv, env);
+        if (null >= 0) close(null);
+        if (pid_ <= 0) { pid_ = 0; ++failures_; log("cannot start the drawing program, failures", failures_); if (failures_ > kRestarts) log("giving up until the next start"); }
+        else log("drawing program, pid", pid_);
+    }
+    int pid_, failures_;
+    uint32_t beat_;
+    long long seen_, started_;
+};
+Place<Service> g_service;
+
+// ---- Поток iDrive ----
+
+long long g_created = 0;
+bool g_subscribed = false, g_proven = false;
+int g_buttons[kPages] = {0, 1, 2};
+
+bool writeSmall(const char* path, const char* text) {
+    char tmp[128];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE* f = fopen(tmp, "w");
+    if (!f) return false;
+    const bool ok = fprintf(f, "%s", text) >= 0;
+    return !fclose(f) && ok && !rename(tmp, path);
 }
 
 class Ticker : public bmw::Runnable {
 public:
     void run() {
-        if (g_stop || !g_app) return;
-        if (!g_subscribed && nowMs() - g_created >= kSubscribeAfterMs) { subscribe(true); log("subscribed to car data", kProperties); }
-        if (g_frame.ready) {
-            __sync_synchronize();
-            if (g_visible) { const bmw::Image i(g_frame.png, g_frame.size); g_app->updateModel(kFrameModel, i); }
-            __sync_synchronize();
-            g_frame.ready = 0;
+        if (!g_app) return;
+        Shared& m = *g_shared;
+        const long long now = nowMs();
+        ++m.pluginBeat;
+        if (!g_subscribed && now - g_created >= kSubscribeAfterMs) { g_subscribed = true; subscribe(true); log("subscribed to car data", kProperties); }
+        if (!g_proven && now - g_created >= NBTS_PROVEN_MS) {   // iDrive с нами работает: загрузчик, счёт заново
+            g_proven = true;
+            const bool ok = writeSmall(NBTS_SLOT "/tries", "0") && writeSmall(NBTS_SLOT "/proven", "yes\n");
+            log(ok ? "this version works, marked" : "cannot mark this version");
         }
-        g_app->post(this, 100);
+        for (int i = 0; i < kProperties; ++i) if (g_unsent[i]) g_unsent[i] = !send(i);
+        if (!g_empty && m.emptySize && m.emptySize <= kEmptyMax) {
+            __sync_synchronize();
+            g_emptySize = m.emptySize;
+            g_empty = (uint8_t*)malloc(g_emptySize);
+            if (g_empty) memcpy(g_empty, m.empty, g_emptySize);
+        }
+        if (m.ready) {
+            __sync_synchronize();
+            if (m.visible && m.pngSize <= kPngMax) show(kFrameModel, m.png, m.pngSize);
+            __sync_synchronize();
+            m.ready = 0;
+        }
+        (*g_service).tick(now);
+        g_app->post(this, kTickMs);
     }
 };
 Place<Ticker> g_ticker;
@@ -226,68 +206,72 @@ Place<Ticker> g_ticker;
 bool onFocus(void*, const bmw::Parcel& p) {
     bool on = false;
     p.readBool(on);
-    if (on) { ++g_view; sendIcons(); }
-    g_visible = on;
+    if (on) { sendIcons(); ++g_shared->view; }
+    g_shared->visible = on;
+    if (on && !(*g_service).running()) showEmpty();
     log("page focus", on);
     return true;
 }
 bool onButton(void* object, const bmw::Parcel&) {
-    g_page = *(const int*)object;
-    ++g_view;
-    log("button", g_page);
+    g_shared->page = *(const int*)object;
+    ++g_shared->view;
     return true;
+}
+
+Shared* makeShared() {
+    unlink(NBTS_SHARED);   // от прошлого запуска; его программа, если жива, выйдет сама
+    const int f = open(NBTS_SHARED, kReadWrite | kCreate | kTruncate, 0600);
+    if (f < 0) return 0;
+    void* p = ftruncate(f, sizeof(Shared)) ? (void*)-1 : mmap(0, sizeof(Shared), kProtRW, kMapShared, f, 0);
+    close(f);
+    if (p == (void*)-1) return 0;
+    Shared* m = (Shared*)p;
+    m->size = sizeof(Shared);
+    m->magic = kMagic;
+    return m;
 }
 
 bmw::PluginApp* create(bmw::IDispatcher& d, const char* name, const bmw::Bundle& parameters, const bmw::Bundle& configuration) {
     if (g_app) return 0;
-    g_created = nowMs();
-    g_logged = 0;
+    new (g_logPlace.bytes) Log(NBTS_RAM "/nbt-sensors.log");
     log("create");
-    g_stop = g_page = g_visible = 0;
-    g_view = 1;
-    g_frame.ready = 0;
+    g_shared = makeShared();
+    if (!g_shared) { log("no shared memory"); return 0; }
+    g_created = nowMs();
+    g_subscribed = g_proven = false;
     memset(g_last, 0, sizeof g_last);
-    g_speedIn = g_speedOut = 0;
-    g_lastEvent = -1;
-    pthread_mutex_init(&g_mutex, 0);
-    new (g_state.bytes) App();
-    new (g_demo.bytes) Demo();
-    new (g_scene.bytes) Scene();
-    (new (g_shown.bytes) Scene())->clear(-1);
-    g_app = new (g_appPlace.bytes) bmw::PluginApp(d, bmw::BasicString<char>(name), parameters, configuration);
-    for (int i = 0; i < kButtons; ++i) {
+    memset(g_unsent, 0, sizeof g_unsent);
+    for (int i = 0; i < kProperties; ++i) g_last[i].property = i;
+    new (g_service.bytes) Service();
+    static Place<bmw::PluginApp> place;
+    g_app = new (place.bytes) bmw::PluginApp(d, bmw::BasicString<char>(name), parameters, configuration);
+    for (int i = 0; i < kPages; ++i) {
         const bmw::ActionDelegate b = {&g_buttons[i], &onButton};
         g_app->addHandler(kFirstAction + i, b);
     }
     const bmw::ActionDelegate f = {g_buttons, &onFocus};
     g_app->addHandler(kState, kFocusEvent, f);
     log("start", g_app->start());
-
-    g_assets = readFile(NBTS_DIR "/assets.bin", &g_assetsSize);
+    g_assets = readFile(NBTS_SLOT "/assets.bin", &g_assetsSize);
     sendIcons();
-    g_canvas.backPage = 0;
-    (*g_demo).open();
-    const int failed = pthread_create(&g_thread, 0, &worker, 0);
-    g_threadRuns = !failed;
-    if (failed) log("no thread", failed);
-    g_app->post(new (g_ticker.bytes) Ticker(), 100);
+    g_app->post(new (g_ticker.bytes) Ticker(), kTickMs);
     return g_app;
 }
 
 void destroy(bmw::PluginApp* app) {
     if (!app || app != g_app) return;
     log("destroy");
-    g_stop = 1;
-    if (g_threadRuns) pthread_join(g_thread, 0);   // не дольше одного кадра
-    g_threadRuns = false;
+    (*g_service).stop();
     if (g_subscribed) subscribe(false);
     g_app->stop();
     g_app->~PluginApp();
     g_app = 0;
-    (*g_demo).close();
-    free(g_assets);
-    g_assets = 0;
-    g_assetsSize = 0;
+    munmap(g_shared, sizeof(Shared));
+    g_shared = 0;
+    unlink(NBTS_SHARED);
+    free(g_assets); free(g_empty);
+    g_assets = g_empty = 0;
+    g_assetsSize = g_emptySize = 0;
 }
 
 }   // namespace

@@ -5,9 +5,10 @@ TESTS = telemetry draw screen
 B = build
 
 all: test $(B)/replay
-test: $(TESTS:%=$(B)/test_%)
-	@for t in $^; do ./$$t || exit 1; done
+test: $(TESTS:%=$(B)/test_%) $(B)/test_loader
+	@for t in $(TESTS:%=$(B)/test_%); do ./$$t || exit 1; done
 	@python3 tests/test_emulator.py
+	@./$(B)/test_loader
 replay: $(B)/replay $(B)/synthetic.log
 	./$(B)/replay $(B)/synthetic.log
 
@@ -39,6 +40,11 @@ $(B)/replay: tools/replay.cpp $(CORE) | $(B)
 	$(CXX) $(CXXFLAGS) $< -o $@
 $(B)/test_%: tests/test_%.cpp tests/check.hpp $(CORE) | $(B)
 	$(CXX) $(CXXFLAGS) $< -lz -o $@
+LD = $(CURDIR)/$(B)/loader
+$(B)/test_loader: tests/test_loader.c native/loader.c | $(B)
+	@mkdir -p $(LD)
+	for s in a b; do printf 'static char s[]="'$$s'"; static void*c(void*d,const char*n,const void*p,const void*q){return s;} struct{unsigned short a,b;const char*n,*v;void*(*c)(void*,const char*,const void*,const void*);void(*d)(void*);}pluginAppInfo={1,0,"","",c,0};' | $(CC) -w -shared -fPIC -x c - -o $(LD)/main_$$s.so; done
+	$(CC) -std=gnu99 -g -Wall -Wextra -Werror -fsanitize=address,undefined -DROOT='"$(LD)"' $< -ldl -o $@
 $(B)/synthetic.log: tools/make_sample.py | $(B)
 	python3 tools/make_sample.py > $@
 $(B):

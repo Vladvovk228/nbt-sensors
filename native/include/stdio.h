@@ -15,6 +15,7 @@ int fseek(FILE*, long, int);
 long ftell(FILE*);
 char* fgets(char*, int, FILE*);
 int fprintf(FILE*, const char*, ...) __attribute__((format(printf, 2, 3)));
+int rename(const char*, const char*);
 int snprintf(char*, size_t, const char*, ...) __attribute__((format(printf, 3, 4)));
 #ifdef __cplusplus
 }

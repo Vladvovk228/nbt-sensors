@@ -2,11 +2,13 @@
 
   py -3 tools\\emulator.py [папка эмулятора]           по умолчанию BMW-NBT-Emulator рядом с nbt-sensors
   py -3 tools\\emulator.py [папка эмулятора] --log     журналы последнего запуска
+  py -3 tools\\emulator.py --test crash|fallback|stick     испытание защиты
 
 Образ прошивки собирает и запускает сам эмулятор (tools/repack_nbt_ifs.py и viewer.py); его лицензия запрещает
 распространять изменения, поэтому полученный образ никуда не выкладывать. Как вставить плагин в сценарий запуска,
 известно из nbt-aacp (scripts/emulator.py).
 """
+import argparse
 import hashlib
 import json
 import pathlib
@@ -20,8 +22,16 @@ sys.path.insert(0, str(ROOT / "tools"))   # fonts.py
 IMAGE = "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs"
 RUNNER = "work/graphics-port/hmi-runner"
 DIST = ROOT / "dist/nbt-sensors-emulator.zip"
-FILES = ("libNbtSensors.so", "NbtSensors.manifest", "NbtSensors.xml", "NbtSensors_Texts.zip", "NbtSensors_Images.zip")
-BIG = {"assets.bin": "/var/opt/hmi/data/rw/Plugins/NbtSensors/assets.bin", "demo.log": "/fs/ram3/nbt-sensors-demo.log"}
+PLUGIN = ("libNbtSensors.so", "NbtSensors.manifest")   # загрузчик: Plugins/NbtSensors
+SLOT = ("NbtSensors.xml", "NbtSensors_Images.zip", "NbtSensors_Texts.zip", "libNbtSensorsMain.so", "nbt_sensors")
+BIG = {"assets.bin": "slot/assets.bin", "demo.log": "demo.log"}   # не копируем, а ставим ссылку: место в памяти дорого
+# испытания защиты: что должно получиться
+TESTS = {
+    "crash": "программа рисования падает каждые 20 секунд. iDrive работает, на странице мелькает «Нет данных»; после\n"
+             "  четвёртого падения «Нет данных» остаётся до перезапуска",
+    "fallback": "версия в слоте a помечена как сорвавшая запуск. Плагин должен открыться из слота b (running=b в --log)",
+    "stick": "вставлена флешка с disable_sensors.txt. Пункта «Датчики» быть не должно, остальное меню работает",
+}
 INSIDE = "/boot/nbts"
 FONT = "opt/hmi/data/ro/common/font/Frutiger.ttf"   # шрифт iDrive; платный, берём из прошивки на месте и никуда не выкладываем
 ANCHOR = b"echo HMI_ORIGINAL_RUN_TEST;"   # в записи сценария, которая запускает iDrive
@@ -31,16 +41,30 @@ def stop(text):
     raise SystemExit("emulator: " + text)
 
 
-def install_commands():
-    folder = "/var/opt/hmi/data/rw/Plugins/NbtSensors"
-    return ("echo NBT_SENSORS_INSTALL; /boot/bin/mkdir -p %s /fs/sda1/ram3; /boot/bin/ln -sP /fs/sda1/ram3 /fs/ram3; "
-            # журнал плагина сразу в журнал эмулятора
-            "/boot/bin/ln -sP /dev/ser1 /fs/ram3/nbt-sensors.log; /boot/bin/cp %s %s/; %s /boot/bin/ls -l %s; "
-            % (folder, " ".join(INSIDE + "/" + f for f in FILES), folder,
-               " ".join("/boot/bin/ln -sP %s/%s %s;" % (INSIDE, f, to) for f, to in BIG.items()), folder)).encode("ascii")
+def install_commands(test=None):
+    rw, sh = "/var/opt/hmi/data/rw", "/boot/bin/"
+    plugin, rt = rw + "/Plugins/NbtSensors", rw + "/NbtSensorsRT"
+    c = ["echo NBT_SENSORS_INSTALL", sh + "mkdir -p %s %s/slot-a /fs/sda1/ram3" % (plugin, rt), sh + "ln -sP /fs/sda1/ram3 /fs/ram3",
+         # журналы сразу в журнал эмулятора
+         sh + "ln -sP /dev/ser1 /fs/ram3/nbt-sensors.log", sh + "ln -sP /dev/ser1 /fs/ram3/nbt-sensors-svc.log",
+         sh + "cp %s %s/" % (" ".join(INSIDE + "/" + f for f in PLUGIN), plugin), "echo a > %s/slot" % rt,
+         sh + "ln -sP %s/demo.log /fs/ram3/nbt-sensors-demo.log" % INSIDE]
+    for slot in ("a", "b") if test == "fallback" else ("a",):
+        to = "%s/slot-%s" % (rt, slot)
+        c += [sh + "mkdir -p " + to, sh + "cp %s %s/" % (" ".join(INSIDE + "/" + f for f in SLOT), to), sh + "ln -sP %s/assets.bin %s/assets.bin" % (INSIDE, to)]
+    if test == "fallback":
+        c += ["echo 1 > %s/slot-a/tries" % rt]
+    if test == "crash":
+        c += ["echo x > /fs/ram3/nbt-sensors-crash"]
+    if test == "stick":
+        c += [sh + "mkdir -p /fs/sda1/usb0", sh + "ln -sP /fs/sda1/usb0 /fs/usb0", "echo x > /fs/usb0/disable_sensors.txt"]
+    c += [sh + "ls -l %s %s" % (plugin, rt)]
+    # что решил загрузчик и дожила ли версия до отметки
+    report = sh + "on -p 13 " + sh + "sh -c '" + sh + "sleep 270; echo NBT_SENSORS loader: $(" + sh + "cat /fs/ram3/nbt-sensors-info), slot-a tries: $(" + sh + "cat %s/slot-a/tries)' & " % rt
+    return ("; ".join(c) + "; " + report).encode("ascii")
 
 
-def patch_startup(data):
+def patch_startup(data, test=None):
     """Сценарий запуска: записи (длина u16, ...). В ту, что запускает iDrive, добавляет установку плагина."""
     out, at, done = bytearray(), 0, 0
     while at + 4 <= len(data):
@@ -54,7 +78,7 @@ def patch_startup(data):
         if ANCHOR in record:
             if record.count(ANCHOR) != 1 or b"NBT_SENSORS_INSTALL" in record:
                 stop("в прошивке уже есть плагин или она другая")
-            record = bytearray(record.replace(ANCHOR, install_commands() + ANCHOR))
+            record = bytearray(record.replace(ANCHOR, install_commands(test) + ANCHOR))
             record += b"\0" * (-len(record) % 4)
             if len(record) > 0xffff:
                 stop("запись запуска слишком длинная")
@@ -93,12 +117,12 @@ def original_font(folder, firmware, entries):
     except (ImportError, ValueError, OSError) as error:
         print("Шрифт iDrive не подошёл (%s), оставляю похожий открытый" % error)
         return False
-    (folder / "assets.bin").write_bytes(data)
+    (folder / "slot/assets.bin").write_bytes(data)
     print("Надписи: шрифт iDrive из прошивки")
     return True
 
 
-def build(emulator, folder):
+def build(emulator, folder, test=None):
     sys.path.insert(0, str(emulator / "tools"))
     from inspect_nbt_ifs import find_imagefs
     from repack_nbt_ifs import repack
@@ -112,11 +136,12 @@ def build(emulator, folder):
     entry = next(e for e in entries if e["path"] == "proc/boot/.startupscript")
     at = entry["absolute_offset"]
     script = folder / "startupscript.bin"
-    script.write_bytes(patch_startup(data[at:at + entry["size"]]))
+    script.write_bytes(patch_startup(data[at:at + entry["size"]], test))
     image = folder / "nbt-sensors.ifs"
     image.unlink(missing_ok=True)
     repack(source, image, {"proc/boot/.startupscript": script},
-           {INSIDE.lstrip("/") + "/" + f: folder / f for f in (*FILES, *BIG)}, add_mode=0o755)
+           {INSIDE.lstrip("/") + "/" + f: folder / where for f, where in
+            [(f, "plugin/" + f) for f in PLUGIN] + [(f, "slot/" + f) for f in SLOT] + list(BIG.items())}, add_mode=0o755)
     if not fits(image.stat().st_size):
         stop("прошивка с плагином получилась слишком большой: %.1f МБ" % (image.stat().st_size / 1048576))
     return image
@@ -189,10 +214,14 @@ def report(emulator, target):
 
 
 def main():
-    names = [a for a in sys.argv[1:] if a != "--log"]
-    emulator = pathlib.Path(names[0] if names else ROOT.parent / "BMW-NBT-Emulator").resolve()
+    p = argparse.ArgumentParser(description="Эмулятор NBT с плагином nbt-sensors")
+    p.add_argument("emulator", nargs="?", default=ROOT.parent / "BMW-NBT-Emulator", help="папка эмулятора")
+    p.add_argument("--log", action="store_true", help="журналы последнего запуска")
+    p.add_argument("--test", choices=TESTS, help="испытание защиты")
+    a = p.parse_args()
+    emulator = pathlib.Path(a.emulator).resolve()
     check(emulator)
-    if "--log" in sys.argv:
+    if a.log:
         target = ROOT / "build" / "emulator" / "report.zip"
         target.parent.mkdir(parents=True, exist_ok=True)
         print(report(emulator, target))
@@ -204,11 +233,13 @@ def main():
         stop("эмулятор уже работает: закройте его окно и запустите ещё раз")
     print("Собираю копию прошивки с плагином, около минуты...", flush=True)
     clean(emulator)
-    image = build(emulator, ROOT / "build" / "emulator")
+    image = build(emulator, ROOT / "build" / "emulator", a.test)
     start(emulator, image)
     print("Эмулятор запущен. Плагин появится в iDrive примерно через 2 минуты после старта:")
     print("  Информация об а/м (Vehicle information) > Датчики (Sensors)")
-    print("Если его там нет:  py -3 tools\\emulator.py --log")
+    if a.test:
+        print("Испытание: " + TESTS[a.test])
+    print("Журналы:  py -3 tools\\emulator.py --log")
 
 
 if __name__ == "__main__":
