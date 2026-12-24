@@ -66,7 +66,7 @@ inline uint32_t oilColor(const Value& v) { return !v.ok ? DIM : v.v < Warmup::kW
 
 inline void tyre(Scene& s, const Tyre& t, int state, int wheel) {
     // надпись x, y; y предупреждения; колесо на схеме
-    static const int at[kWheels][5] = {{78, 430, 460, 122, 340}, {78, 134, 92, 122, 172}, {401, 430, 460, 447, 340}, {401, 134, 92, 447, 172}};
+    static const int at[kWheels][5] = {{102, 415, 442, 122, 340}, {102, 152, 123, 122, 172}, {427, 415, 442, 447, 340}, {427, 152, 123, 447, 172}};
     const int* p = at[wheel];
     const uint32_t c = state == Tyres::kLow ? HOT : state == Tyres::kUneven ? WARM : INK;
     if (c != INK) {

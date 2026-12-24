@@ -24,7 +24,9 @@ for name, _, _, _, body in entries[1:]:
     for text, limit in fonts.ROLES[name][2]:                              # размер подобран под место
         assert sum(glyphs[name][c][0] for c in text) <= limit, (name, text)
 assert len({glyphs["press"][c][0] for c in "0123456789"}) == 1           # цифры одной ширины, числа не прыгают
-assert glyphs["press"]["2"][2] > 25 and glyphs["press"][" "][1:] == (0, 0)
+# шины не спорят за внимание с температурами на схеме и с маслом (просьба владельца), но читаются
+assert 18 <= glyphs["press"]["2"][2] < glyphs["scheme"]["2"][2] and glyphs["temp"]["2"][2] <= glyphs["press"]["2"][2]
+assert glyphs["press"][" "][1:] == (0, 0)
 
 poor = data.replace(b"cmap", b"cmqp", 1)                                  # шрифт без нужных букв не годится
 try:
