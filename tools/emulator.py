@@ -16,12 +16,14 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))   # fonts.py
 IMAGE = "work/bridge-v2/ifs/walthread_keyboard_dma_v2_native.ifs"
 RUNNER = "work/graphics-port/hmi-runner"
 DIST = ROOT / "dist/nbt-sensors-emulator.zip"
 FILES = ("libNbtSensors.so", "NbtSensors.manifest", "NbtSensors.xml", "NbtSensors_Texts.zip", "NbtSensors_Images.zip")
 BIG = {"assets.bin": "/var/opt/hmi/data/rw/Plugins/NbtSensors/assets.bin", "demo.log": "/fs/ram3/nbt-sensors-demo.log"}
 INSIDE = "/boot/nbts"
+FONT = "opt/hmi/data/ro/common/font/Frutiger.ttf"   # шрифт iDrive; платный, берём из прошивки на месте и никуда не выкладываем
 ANCHOR = b"echo HMI_ORIGINAL_RUN_TEST;"   # в записи сценария, которая запускает iDrive
 
 
@@ -78,6 +80,24 @@ def fits(size):
     return 0x200000 + size + 300_000 < 0x10000000
 
 
+def original_font(folder, firmware, entries):
+    """Пересобирает assets.bin шрифтом самого iDrive. False: не вышло, остался открытый шрифт из dist."""
+    found = [e for e in entries if e["path"] == FONT]
+    if not found:
+        print("В прошивке нет шрифта iDrive, оставляю похожий открытый")
+        return False
+    at = found[0]["absolute_offset"]
+    try:
+        import fonts
+        data = fonts.build((folder / "art.bin").read_bytes(), firmware[at:at + found[0]["size"]])
+    except (ImportError, ValueError, OSError) as error:
+        print("Шрифт iDrive не подошёл (%s), оставляю похожий открытый" % error)
+        return False
+    (folder / "assets.bin").write_bytes(data)
+    print("Надписи: шрифт iDrive из прошивки")
+    return True
+
+
 def build(emulator, folder):
     sys.path.insert(0, str(emulator / "tools"))
     from inspect_nbt_ifs import find_imagefs
@@ -87,7 +107,9 @@ def build(emulator, folder):
         z.extractall(folder)
     source = emulator / IMAGE
     data = source.read_bytes()
-    entry = next(e for e in find_imagefs(data)["entries"] if e["path"] == "proc/boot/.startupscript")
+    entries = find_imagefs(data)["entries"]
+    original_font(folder, data, entries)
+    entry = next(e for e in entries if e["path"] == "proc/boot/.startupscript")
     at = entry["absolute_offset"]
     script = folder / "startupscript.bin"
     script.write_bytes(patch_startup(data[at:at + entry["size"]]))

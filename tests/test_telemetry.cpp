@@ -9,6 +9,13 @@ int main() {
     double x;
     CHECK(number("{\"temperature\":{\"engine\":80,\"oil\":73}}", "oil", &x) && x == 73);
     CHECK(number("{\"temperatureExterior\":-11.5}", "temperatureExterior", &x) && x == -11.5);
+    CHECK(number("{\"oil\": 7,\"x\":1}", "oil", &x) && x == 7);
+    CHECK(number("{\"a\":1.25e2}", "a", &x) && x == 125 && number("{\"a\":5E-1}", "a", &x) && x == 0.5);
+    CHECK(!number("{\"a\":-}", "a", &x) && !number("{\"a\":.}", "a", &x) && !number("{\"a\":", "a", &x));
+    {   // язык iDrive может менять десятичный знак в libc; на разбор это влиять не должно
+        const char* e;
+        CHECK(near(parseNumber("11.5,", &e), 11.5, 1e-12) && *e == ',');
+    }
     CHECK(!number("{\"oil\":null}", "oil", &x));
     CHECK(!number("{\"error\":400}", "oil", &x));
 

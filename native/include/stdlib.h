@@ -6,7 +6,6 @@ extern "C" {
 #endif
 void* malloc(size_t);
 void free(void*);
-double strtod(const char*, char**);
 #ifdef __cplusplus
 }
 #endif

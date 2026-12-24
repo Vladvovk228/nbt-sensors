@@ -11,28 +11,28 @@ test: $(TESTS:%=$(B)/test_%)
 replay: $(B)/replay $(B)/synthetic.log
 	./$(B)/replay $(B)/synthetic.log
 
-# Нужны Node и Playwright
-design: $(B)/replay $(B)/synthetic.log
-	node design/render.js
+# Ресурсы с открытым шрифтом. Рисунки: Node и Playwright, шрифт: Pillow
 assets: $(B)/assets.bin $(B)/test_assets
+	python3 tests/test_fonts.py
 	./$(B)/test_assets $<
-# Кадры, нарисованные кодом для NBT, против макета (нужны Pillow и numpy)
-compare: assets $(B)/frame $(B)/replay $(B)/synthetic.log
-	@mkdir -p $(B)/ref $(B)/nbt
-	node design/render.js $(B)/ref
-	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 180 0 $(B)/nbt/1-cold.png
-	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 735 0 $(B)/nbt/2-ready.png
-	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 800 1 $(B)/nbt/3-temps.png
-	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin 725 2 $(B)/nbt/4-sprint.png
-	python3 tools/compare.py $(foreach f,1-cold 2-ready 3-temps 4-sprint,$(B)/ref/$(f).png $(B)/nbt/$(f).png)
+# Картинки экранов для README, нарисованные кодом для NBT
+SHOT = ./$(B)/frame $(B)/synthetic.log $(B)/assets.bin
+screens: $(B)/frame $(B)/synthetic.log $(B)/assets.bin
+	@mkdir -p design/screens
+	$(SHOT) 180 0 design/screens/1-cold.png
+	$(SHOT) 735 0 design/screens/2-ready.png
+	$(SHOT) 800 1 design/screens/3-temps.png
+	$(SHOT) 735 2 design/screens/4-sprint.png
 # Плагин для NBT и проверка с поддельным iDrive (zig 0.15.2: pip install ziglang==0.15.2). Обновляет dist/
 plugin: $(B)/assets.bin $(B)/synthetic.log
 	python3 native/build.py --test
 bench: $(B)/frame $(B)/synthetic.log $(B)/assets.bin
 	./$(B)/frame $(B)/synthetic.log $(B)/assets.bin --bench
 
-$(B)/assets.bin: $(wildcard design/*.js) | $(B)
-	node design/pack.js $@
+$(B)/art.bin: design/art.js | $(B)
+	node design/art.js $@
+$(B)/assets.bin: $(B)/art.bin tools/fonts.py design/fonts/OpenSans-NBT.ttf
+	python3 tools/fonts.py $(B)/art.bin design/fonts/OpenSans-NBT.ttf $@
 $(B)/frame: tools/frame.cpp $(CORE) | $(B)
 	$(CXX) $(FAST) $< -o $@
 $(B)/replay: tools/replay.cpp $(CORE) | $(B)
@@ -43,4 +43,4 @@ $(B)/synthetic.log: tools/make_sample.py | $(B)
 	python3 tools/make_sample.py > $@
 $(B):
 	mkdir -p $@
-.PHONY: all test replay design assets compare bench plugin
+.PHONY: all test replay assets screens bench plugin

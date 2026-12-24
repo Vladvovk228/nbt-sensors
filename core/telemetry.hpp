@@ -4,7 +4,6 @@
 #define NBTS_TELEMETRY_HPP
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 namespace nbts {
@@ -30,6 +29,33 @@ struct Value {
     void clear() { v = 0; ok = false; }
 };
 
+// Число в начале строки, десятичный знак всегда точка (strtod зависит от языка, выбранного в системе).
+// *end == s: числа нет.
+inline double parseNumber(const char* s, const char** end) {
+    const char* p = s;
+    const bool minus = *p == '-';
+    if (minus) ++p;
+    double v = 0, unit = 1;
+    int digits = 0;
+    for (; *p >= '0' && *p <= '9'; ++p, ++digits) v = v * 10 + (*p - '0');
+    if (*p == '.') for (++p; *p >= '0' && *p <= '9'; ++p, ++digits) { v = v * 10 + (*p - '0'); unit *= 10; }
+    if (!digits) { *end = s; return 0; }
+    v /= unit;
+    if (*p == 'e' || *p == 'E') {
+        const char* q = p + 1;
+        const bool down = *q == '-';
+        if (*q == '-' || *q == '+') ++q;
+        if (*q >= '0' && *q <= '9') {
+            int e = 0;
+            for (; *q >= '0' && *q <= '9'; ++q) if (e < 400) e = e * 10 + (*q - '0');
+            for (; e > 0; --e) v = down ? v / 10 : v * 10;
+            p = q;
+        }
+    }
+    *end = p;
+    return minus ? -v : v;
+}
+
 // Число после "key": в значении CDS вида {"temperature":{"engine":80,"oil":73}}
 inline bool number(const char* json, const char* key, double* out) {
     char k[40];
@@ -39,10 +65,11 @@ inline bool number(const char* json, const char* key, double* out) {
     if (!p) return false;
     p += n;
     while (*p == ' ') ++p;
-    if (*p != '-' && (*p < '0' || *p > '9')) return false;   // null, строка, вложенный объект
-    char* e;
-    *out = strtod(p, &e);
-    return e != p;
+    const char* e;
+    const double v = parseNumber(p, &e);
+    if (e == p) return false;   // null, строка, вложенный объект
+    *out = v;
+    return true;
 }
 
 class Telemetry {

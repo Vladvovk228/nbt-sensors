@@ -1,6 +1,6 @@
 // Содержание экранов. buildScene составляет список элементов, drawScene рисует его поверх готового фона.
 // Одинаковые списки означают одинаковую картинку: тогда кадр не рисуется и в iDrive не отправляется.
-// Координаты, цвета и надписи повторяют design/screens.js; расхождение ловит make compare.
+// Неподвижные линии и детали нарисованы в design/art.js, стили надписей описаны в tools/fonts.py.
 #ifndef NBTS_SCREEN_HPP
 #define NBTS_SCREEN_HPP
 
@@ -12,11 +12,11 @@ namespace nbts {
 struct Item {
     enum Kind { kText, kMask, kPill, kLine };
     int kind;
-    char font[8];      // размер и насыщенность: "46b"
+    char font[8];      // стиль из tools/fonts.py
     char s[72];        // текст или имя маски
     float x, y, w, h;  // у отрезка w, h: второй конец
     uint32_t color;
-    char align;        // l, c, r; у отрезка толщина
+    char align;        // l, c, r; a: сразу после предыдущей надписи, x это отступ; у отрезка толщина
 };
 
 struct Scene {
@@ -31,8 +31,8 @@ struct Scene {
         if (n == kMax || (kind == Item::kText && !*s)) return;
         Item& i = it[n++];
         i.kind = kind; i.x = (float)x; i.y = (float)y; i.w = (float)w; i.h = (float)h; i.color = color; i.align = align;
-        snprintf(i.font, sizeof i.font, "%s", font);
-        snprintf(i.s, sizeof i.s, "%s", s);
+        for (size_t k = 0; font[k] && k < sizeof i.font - 1; ++k) i.font[k] = font[k];   // остальное уже нули
+        for (size_t k = 0; s[k] && k < sizeof i.s - 1; ++k) i.s[k] = s[k];
     }
     void text(const char* font, const char* s, double x, double y, uint32_t color, char align = 'l') { add(Item::kText, font, s, x, y, 0, 0, color, align); }
     void mask(const char* name, double x, double y, uint32_t color) { add(Item::kMask, "", name, x, y, 0, 0, color, 0); }
@@ -72,12 +72,11 @@ inline void tyre(Scene& s, const Tyre& t, int state, int wheel) {
     if (c != INK) {
         const char name[8] = {'w', 'h', 'e', 'e', 'l', (char)('0' + wheel), 0, 0};
         s.mask(name, p[3], p[4], c);
-        s.text("26s", state == Tyres::kLow ? "низкое" : "ниже пары", p[0], p[2], c);
+        s.text("note", state == Tyres::kLow ? "низкое" : "ниже пары", p[0], p[2], c);
     }
-    // ширина чисел постоянная (цифры моноширинные), поэтому места известны заранее
-    s.text("46b", Str(t.bar, 1).s, p[0], p[1], c);
-    s.text("24m", "бар", p[0] + 66.3, p[1], DIM);
-    s.text("32s", Str(t.temp, 0, "°").s, p[0] + 113.9, p[1], INK);
+    s.text("press", Str(t.bar, 1).s, p[0], p[1], c);
+    s.text("unit", "бар", 7, p[1], DIM, 'a');
+    s.text("temp", Str(t.temp, 0, "°").s, 14, p[1], INK, 'a');
 }
 
 inline void overview(const App& a, long long ms, Scene& s) {
@@ -94,10 +93,14 @@ inline void overview(const App& a, long long ms, Scene& s) {
     for (int i = 0; i < kWheels; ++i) tyre(s, w.w[i], w.state(i), i);
     s.mask("engine", 106, 254, oc);
     s.mask("gearbox", 217, 252, gc);
-    s.text("34b", Str(oil, 0, "°").s, 174, 251, oc);
-    s.text("34b", Str(cool, 0, "°").s, 174, 313, INK);
-    s.text("34b", Str(atf, 0, "°").s, 283, 251, gc, 'c');
-    s.text("25b", Str(bat, 0, "%").s, 560, 269, INK, 'c');
+    s.text("small", "масло", 174, 220, DIM);
+    s.text("scheme", Str(oil, 0, "°").s, 174, 250, oc);
+    s.text("scheme", Str(cool, 0, "°").s, 174, 314, INK);
+    s.text("small", "антифриз", 174, 336, DIM);
+    s.text("scheme", Str(atf, 0, "°").s, 283, 250, gc, 'c');
+    s.text("small", "АКПП", 283, 311, DIM, 'c');
+    s.text("batt", Str(bat, 0, "%").s, 560, 268, INK, 'c');
+    s.text("small", "АКБ", 560, 291, DIM, 'c');
 
     const char* sub = "";
     char b[72];
@@ -106,22 +109,23 @@ inline void overview(const App& a, long long ms, Scene& s) {
     else if (state != Warmup::kNoData) {
         const Value left = a.warm.secondsLeft();
         sub = "Пока без полной нагрузки";
-        if (left.ok) { snprintf(b, sizeof b, "Не нагружать ещё ≈ %d мин", left.v <= 60 ? 1 : (int)ceil(left.v / 60)); sub = b; }
+        if (left.ok) { snprintf(b, sizeof b, "Не нагружать: ещё %d мин", left.v <= 60 ? 1 : (int)ceil(left.v / 60)); sub = b; }
     }
     static const char* const title[4] = {"Нет данных", "Двигатель холодный", "Почти прогрет", "Двигатель прогрет"};
     static const uint32_t tc[4] = {DIM, COLD, WARM, READY};
-    s.text("46b", hot ? "Масло перегрето" : title[state], X, 130, hot ? (uint32_t)HOT : tc[state]);
-    s.text("30m", sub, X, 168, INK);
+    s.text("title", hot ? "Масло перегрето" : title[state], X, 130, hot ? (uint32_t)HOT : tc[state]);
+    s.text("sub", sub, X, 168, INK);
 
-    s.text("60b", Str(oil, 0, "°").s, X + WIDTH, 250, oc, 'r');
+    s.text("name", "Масло", X, 248, DIM);
+    s.text("oil", Str(oil, 0, "°").s, X + WIDTH, 250, oc, 'r');
     if (oil.ok) {
         const double k = oil.v < 0 ? 0 : oil.v > 140 ? 1 : oil.v / 140;
         s.pill(X, 272, k * WIDTH < 18 ? 18 : k * WIDTH, 18, oc);
     }
-    for (int i = 0; i < 2; ++i) { const double x = X + (i ? 130 : 80) / 140.0 * WIDTH; s.line(x, 271.5, x, 294.5, 3, INK); }   // отметки поверх шкалы
-    s.text("34b", Str(a.t.get(kOutside, ms), 0, "°").s, X, 444, INK);
-    s.text("34b", Str(a.t.get(kRange, ms), 0, " км").s, X + 119, 444, INK);
-    s.text("34b", Str(a.oil.max, 0, "°").s, X + 238, 444, INK);
+    for (int i = 0; i < 2; ++i) { const double x = X + (i ? 130 : 80) / 140.0 * WIDTH; s.line(x, 271.5, x, 294.5, 3, INK); s.text("cap", i ? "130°" : "80° готов", x, 321, DIM, 'c'); }   // отметки поверх шкалы
+    const char* const name[3] = {"На улице", "Запас, км", "Пик масла"};
+    const Str value[3] = {Str(a.t.get(kOutside, ms), 0, "°"), Str(a.t.get(kRange, ms), 0), Str(a.oil.max, 0, "°")};
+    for (int i = 0; i < 3; ++i) { s.text("label", name[i], X + i * 119, 402, DIM); s.text("cell", value[i].s, X + i * 119, 444, INK); }
 }
 
 inline double graphY(double v) { return 420 - (v < 0 ? 0 : v > 130 ? 130 : v) / 130 * 316; }
@@ -129,6 +133,15 @@ inline double graphY(double v) { return 420 - (v < 0 ? 0 : v > 130 ? 130 : v) / 
 inline void temperatures(const App& a, long long ms, Scene& s) {
     const Value now[3] = {a.t.get(kOil, ms), a.t.get(kCoolant, ms), a.t.get(kAtf, ms)};
     const Peak* const peak[3] = {&a.oil, &a.coolant, &a.atf};
+    static const char* const axis[4] = {"0°", "40°", "80°", "120°"};
+    for (int i = 0; i < 4; ++i) s.text("cap", axis[i], 116, graphY(i * 40) + 7, DIM, 'r');
+    s.text("cap", "масло прогрето", 134, graphY(80) - 8, DIM);
+    s.text("cap", "10 мин назад", 126, 456, DIM);
+    s.text("cap", "сейчас", 560, 456, DIM, 'r');
+    s.text("cap", "Пики за эту поездку", 596, 456, DIM);
+    s.text("cap", "сейчас", 860, 104, DIM, 'r');
+    s.text("cap", "пик", 992, 104, DIM, 'r');
+    static const char* const name[3] = {"Масло", "Антифриз", "АКПП"};
     for (int k = 0; k < 2; ++k) {   // антифриз, поверх него масло
         const double* h = k ? a.ho : a.hc;
         for (int i = 1; i < a.nh; ++i) {
@@ -139,9 +152,10 @@ inline void temperatures(const App& a, long long ms, Scene& s) {
     }
     for (int i = 0; i < 3; ++i) {
         const int y = 158 + i * 100;
-        if (peak[i]->max.ok) { char b[48]; snprintf(b, sizeof b, "пик на %lld-й мин", peak[i]->atMs / 60000 + 1); s.text("24m", b, 618, y + 31, DIM); }
-        s.text("34s", Str(now[i], 0, "°").s, 860, y + 18, DIM, 'r');
-        s.text("50b", Str(peak[i]->max, 0, "°").s, 992, y + 20, INK, 'r');
+        s.text("name", name[i], 618, y, INK);
+        if (peak[i]->max.ok) { char b[48]; snprintf(b, sizeof b, "пик на %lld-й мин", peak[i]->atMs / 60000 + 1); s.text("cap", b, 618, y + 31, DIM); }
+        s.text("now", Str(now[i], 0, "°").s, 860, y + 18, DIM, 'r');
+        s.text("max", Str(peak[i]->max, 0, "°").s, 992, y + 20, INK, 'r');
     }
 }
 
@@ -149,18 +163,23 @@ inline void sprint(const App& a, long long ms, Scene& s) {
     const Value oil = a.t.get(kOil, ms);
     const bool ready = oil.ok && a.warm.state() == Warmup::kReady && !overheated(oil);
     const uint32_t c = ready ? READY : WARM;
-    s.text("200b", Str(a.t.get(kSpeed, ms), 0).s, 225, 292, INK, 'c');
+    s.text("speed", Str(a.t.get(kSpeed, ms), 0).s, 225, 290, INK, 'c');
+    s.text("name", "км/ч", 225, 338, DIM, 'c');
+    s.text("head", "последний", 820, 118, DIM, 'r');
+    s.text("head", "лучший", 975, 118, DIM, 'r');
+    s.text("cap", "Замеры начинаются сами", 410, 422, DIM);
     s.mask("box", 76, 380, c);
     char b[72];
     snprintf(b, sizeof b, "Масло %s, %s", Str(oil, 0, "°").s, ready ? "можно" : "рано");
-    s.text("32s", b, 225, 424, c, 'c');
+    s.text("box", b, 225, 424, c, 'c');
     const Sprint* const r[2] = {&a.s100, &a.s200};
     for (int i = 0; i < 2; ++i) {
         const int y = 202 + i * 110;
-        s.text("74b", Str(r[i]->last, 1).s, 800, y + 10, INK, 'r');
-        if (r[i]->last.ok) s.text("30m", "с", 808, y + 10, DIM);
-        s.text("50s", Str(r[i]->best, 1).s, 955, y + 6, READY, 'r');
-        if (r[i]->best.ok) s.text("26m", "с", 963, y + 6, DIM);
+        s.text("run", i ? "100–200 км/ч" : "0–100 км/ч", 410, y + 6, INK);
+        s.text("last", Str(r[i]->last, 1).s, 800, y + 10, INK, 'r');
+        if (r[i]->last.ok) s.text("name", "с", 7, y + 10, DIM, 'a');
+        s.text("best", Str(r[i]->best, 1).s, 957, y + 6, READY, 'r');
+        if (r[i]->best.ok) s.text("head", "с", 7, y + 6, DIM, 'a');
     }
 }
 
@@ -188,13 +207,16 @@ inline bool drawScene(const Pack& p, const Scene& s, Canvas& c) {
     }
     memcpy(c.px, c.back, sizeof c.px);
     bool ok = true;
+    double end = 0;
     for (int i = 0; i < s.n; ++i) {
         const Item& t = s.it[i];
         const Rgb col = rgb(t.color);
         if (t.kind == Item::kText) {
             const Font f = p.font(t.font);
             ok = ok && f.ok() && f.has(t.s);
-            f.draw(c, t.s, t.x, (int)t.y, col, t.align);
+            const double x = t.align == 'a' ? end + t.x : t.x;
+            f.draw(c, t.s, x, (int)t.y, col, t.align == 'a' ? 'l' : t.align);
+            end = t.align == 'r' ? x : x + f.width(t.s) / (t.align == 'c' ? 2 : 1);
         } else if (t.kind == Item::kMask) {
             const uint8_t* m = p.mask(t.s, &w, &h);
             if (m) c.mask(m, w, h, (int)t.x, (int)t.y, col); else ok = false;

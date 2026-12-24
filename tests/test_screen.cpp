@@ -36,8 +36,9 @@ static void noData() {
     CHECK(count(Item::kPill) == 0);          // шкала пустая, а не на нуле
     CHECK(!find("Двигатель прогрет") && mask("engine") && got(mask("engine")).color == kDim);
     CHECK(!mask("wheel0") && !mask("wheel3"));
+    CHECK(find("антифриз") && find("АКПП") && find("На улице") && texts("бар") == 4);   // подписи рисует плагин
     show(a, 0, 1); CHECK(s.n > 0 && count(Item::kLine) == 0);
-    show(a, 0, 2); CHECK(texts("--") == 5 && !find("с"));
+    show(a, 0, 2); CHECK(texts("--") == 5 && !find("с") && find("0–100 км/ч") && find("100–200 км/ч"));
 }
 
 static void warmup() {
@@ -46,7 +47,7 @@ static void warmup() {
     for (int i = 0; i <= 60; ++i, ms += 1000) { temp(a, 20 + i / 2, 60, ms); a.second(ms); }
     show(a, ms - 1000, 0);
     CHECK(find("Двигатель холодный") && got(find("Двигатель холодный")).color == kCold);
-    CHECK(find("Не нагружать ещё ≈ 1 мин"));   // 30 градусов при 0.5 градуса в секунду
+    CHECK(find("Не нагружать: ещё 1 мин"));   // 30 градусов при 0.5 градуса в секунду
     CHECK(texts("50°") == 3 && got(mask("engine")).color == kCold);
     CHECK(count(Item::kPill) == 1);
     temp(a, 70, 90, ms); a.second(ms); show(a, ms, 0);
@@ -79,7 +80,7 @@ static void tyres() {
     CHECK(mask("wheel3") && got(mask("wheel3")).color == kWarm && !mask("wheel0") && !mask("wheel1") && !mask("wheel2"));
     CHECK(got(find("2,6")).color == kInk && find("21°"));
     // подпись стоит у своего колеса: перед слева на схеме, левый борт внизу
-    CHECK(got(find("21°")).x < 300 && got(find("21°")).y < 200 && got(find("2,6")).x > 380 && got(find("2,6")).y > 400);
+    CHECK(got(find("2,4")).x < 300 && got(find("2,6")).x > 380 && got(find("2,6")).y > 400 && got(find("2,3")).x > 380 && got(find("2,3")).y < 200);
     a.tyres.target[0] = 3; show(a, 0, 0);
     CHECK(find("низкое") && mask("wheel0") && got(mask("wheel0")).color == kHot);
     // источник замолчал: старые давления не показываем

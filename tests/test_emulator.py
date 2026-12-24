@@ -45,6 +45,22 @@ assert fails(a + b[:-8])
 LIMIT = 254 * 1048576
 assert e.fits(LIMIT - 1_000_000) and not e.fits(LIMIT) and not e.fits(268203112) and e.fits(262169372)
 
+# шрифт iDrive из прошивки; без него или с негодным остаются готовые ресурсы с открытым шрифтом
+import fonts
+
+art = b"NBTS" + struct.pack("<I", 0)
+ttf = (e.ROOT / "design/fonts/OpenSans-NBT.ttf").read_bytes()
+firmware = b"head" + ttf + b"tail"
+entry = {"path": e.FONT, "absolute_offset": 4, "size": len(ttf)}
+with tempfile.TemporaryDirectory() as t:
+    t = pathlib.Path(t)
+    (t / "art.bin").write_bytes(art)
+    for found, body in (([], firmware), ([entry], b"head" + b"x" * len(ttf))):
+        (t / "assets.bin").write_bytes(b"ready")
+        assert e.original_font(t, body, found) is False and (t / "assets.bin").read_bytes() == b"ready"
+    assert e.original_font(t, firmware, [entry]) is True
+    assert (t / "assets.bin").read_bytes() == fonts.build(art, ttf)
+
 with tempfile.TemporaryDirectory() as t:   # папка эмулятора: нет, неполная, заглушка Git LFS
     t = pathlib.Path(t)
     for step in range(3):

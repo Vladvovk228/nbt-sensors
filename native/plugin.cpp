@@ -118,7 +118,9 @@ public:
             if (!fgets(b, sizeof b, f_)) { fseek(f_, 0, SEEK_SET); next_ = -1; break; }   // с начала
             b[strcspn(b, "\r\n")] = 0;
             if (b[0] == '@') {
-                const long long at = (long long)(strtod(b + 1, 0) * 1000 + 0.5);
+                const char* e;
+                const double number = parseNumber(b + 1 + (b[1] == ' '), &e);
+                const long long at = (long long)(number * 1000 + 0.5);
                 if (at / 1000 != next_ / 1000) a.second(next_);
                 next_ = at;
             } else if (char* sp = strchr(b, ' ')) { *sp = 0; a.feed(b, sp + 1, next_); }

@@ -23,7 +23,7 @@ NATIVE = ["-target", "x86-linux-gnu", *COMMON, *CXX, "-ffreestanding", "-nostdli
 # Всё, что плагин вправе просить у прошивки. Новое имя: сначала убедиться, что оно там есть.
 LIBC = set("""ClockTime fclose fgets fopen fprintf fread free fseek ftell malloc memcmp memcpy memmove memset pthread_create
 pthread_join pthread_mutex_init pthread_mutex_lock pthread_mutex_unlock snprintf strcat strchr strcmp strcspn strlen strncmp
-strstr strtod usleep""".split())
+strstr usleep""".split())
 
 
 def symbols(path):
@@ -73,7 +73,7 @@ def main():
     dist = ROOT / "dist" / "nbt-sensors-emulator.zip"
     dist.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(dist, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for path, name in [(f, f.name) for f in sorted(OUT.iterdir())] + [(ROOT / "build/assets.bin", "assets.bin"), (ROOT / "build/synthetic.log", "demo.log")]:
+        for path, name in [(f, f.name) for f in sorted(OUT.iterdir())] + [(ROOT / "build/assets.bin", "assets.bin"), (ROOT / "build/art.bin", "art.bin"), (ROOT / "build/synthetic.log", "demo.log")]:
             z.writestr(zipfile.ZipInfo(name), path.read_bytes(), zipfile.ZIP_DEFLATED)
     if a.test:
         t = ROOT / "build" / "fake"
