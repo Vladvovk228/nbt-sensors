@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import car
@@ -45,5 +46,26 @@ for change, word in ((dict(libraries={"libc.so.3": {"open"}, "libAppFramework.A.
     assert len(bad) == 1 and word in bad[0], (change, bad)
 lines = car.verdict(**{**good, "font": "нет букв"})      # не помеха: есть запасной шрифт
 assert all(ok for ok, _ in lines) and any("похожий открытый" in line for _, line in lines)
-assert car.free_kb("Filesystem ...\n/dev/x  1000  200  81234  30%  /fs/sda0\n/dev/y 9 9 9 9% /var/opt/hmi/data/rw\n", "/var/opt/hmi/data/rw/") == 9
+# df в машине: у ссылки показан настоящий раздел, строка для нашей папки первая
+real = "Dec 24 x\n@@DF\n/dev/sda0t178  507888  59564  448324  12%  /fs/sda1/       \n@@DFEND\n/dev/hd0t180  1355760  51811  1303949  4%  /mnt/quota/sys/ \n"
+assert car.free_kb(real) == 448324
+assert car.free_kb(real.replace("@@DF\n", "").replace("@@DFEND\n", "")) == 448324      # отчёты прежней версии
+assert car.free_kb("@@DF\n@@DFEND\n/dev/hd0t180 1 1 9999999 4% /mnt/\n") is None         # для папки ответа нет: чужой раздел не берём
+line = car.verdict(**{**good, "hmi": None})
+assert [t for ok, t in line if not ok] == ["вид страницы со значками: HmiMain3D не найден, проверить нечем"]
+
+# в образе прошивки у библиотек нет таблицы разделов: имена те же самые, а не ноль
+with zipfile.ZipFile(car.ROOT / "dist/nbt-sensors-emulator.zip") as z:
+    for name in ("plugin/libNbtSensors.so", "slot/libNbtSensorsMain.so", "slot/nbt_sensors"):
+        data = bytearray(z.read(name))
+        full = car.symbols(bytes(data))
+        struct.pack_into("<I", data, 32, 0)
+        struct.pack_into("<HH", data, 48, 0, 0)
+        assert full[0] and car.symbols(bytes(data))[:2] == full[:2], name
+        data[52:52 + 32 * struct.unpack_from("<H", data, 44)[0]] = bytes(32 * struct.unpack_from("<H", data, 44)[0])
+        try:
+            car.symbols(bytes(data))
+            raise AssertionError("пустой список имён вместо ошибки")
+        except ValueError:
+            pass
 print("car: all passed")

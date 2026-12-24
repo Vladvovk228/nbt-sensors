@@ -1,12 +1,15 @@
 """Подойдёт ли плагин к вашему NBT. ТОЛЬКО ЧТЕНИЕ: одна команда по SSH читает файлы, в машине ничего не меняется.
 
   py -3 tools\\car.py check [--port 31] [--ip 169.254.199.99]
+  py -3 tools\\car.py report      разобрать ещё раз уже прочитанное, без машины
 
 Пароль спросит сам ssh, вводите его вы; программа его не видит. Ответ машины остаётся в local/car (в git не попадает).
 """
 import argparse
+import hashlib
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import zipfile
@@ -16,6 +19,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from elf import symbols
 
 ID = 223
+FOLDER = ROOT / "local" / "car"
 RW = "/var/opt/hmi/data/rw"
 FONT = "/opt/hmi/data/ro/common/font/Frutiger.ttf"
 LOADER = "/usr/lib/ldqnx.so.2"
@@ -23,7 +27,7 @@ LOADER = "/usr/lib/ldqnx.so.2"
 WANTED = {
     "libAppFramework.A.so": ["/opt/hmi/lib"], "libCoreFramework.A.so": ["/opt/hmi/lib"],
     "libc.so.3": ["/lib", "/usr/lib", "/boot/lib", "/proc/boot", "/opt/sys/lib"],
-    "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/opt/hmi/bin", "/boot/bin", "/opt/sys/bin", "/usr/bin", "/proc/boot"],
+    "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/boot/bin", "/opt/hmi/bin", "/*/bin", "/opt/*/bin", "/opt/*/*/bin", "/fs/sda?/bin", "/fs/sda?/*/bin", "/fs/sda?/*/*/bin", "/proc/boot"],
 }
 OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa", "-oMACs=+hmac-sha1",
            "-oPreferredAuthentications=password,keyboard-interactive", "-oPubkeyAuthentication=no"]
@@ -32,8 +36,8 @@ OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa"
 def script(root=""):
     """Что выполняется в машине. В её оболочке нет head, printf и which."""
     text = ["uname -a", f"ls -l {root}{LOADER} {root}/fs {root}/opt/hmi/lib {root}{RW} {root}{RW}/Plugins 2>/dev/null",
-            f"df -k {root}{RW} 2>/dev/null", "df -k 2>/dev/null", f"cat {root}{RW}/Plugins/*/*.manifest 2>/dev/null",
-            f"cat {root}/fs/ram3/nbt-aa-trip 2>/dev/null", "pidin info 2>/dev/null"]
+            "echo @@DF", f"df -k {root}{RW} 2>/dev/null", "echo @@DFEND", "df -k 2>/dev/null", f"ls -l {root}/boot/bin {root}/boot/lib 2>/dev/null", f"cat {root}{RW}/Plugins/*/*.manifest 2>/dev/null",
+            f"cat {root}/fs/ram3/nbt-aa-trip 2>/dev/null", "pidin info 2>/dev/null", "pidin -p HmiMain3D ar 2>/dev/null"]
     files = []
     for name, folders in WANTED.items():
         files.append(f"for f in {' '.join(root + d + '/' + name for d in folders)}; do if test -f $f; then "
@@ -62,14 +66,12 @@ def parse(out):
     return text.decode("utf-8", "replace"), files
 
 
-def free_kb(text, folder):
-    """Свободное место раздела, где лежит папка (вывод df -k)."""
-    best = (-1, None)
-    for line in text.splitlines():
-        c = line.split()
-        if len(c) >= 5 and c[-1].startswith("/") and c[-3].isdigit() and (folder.rstrip("/") + "/").startswith(c[-1].rstrip("/") + "/"):
-            best = max(best, (len(c[-1].rstrip("/")), int(c[-3])), key=lambda b: b[0])
-    return best[1]
+def free_kb(text):
+    """Свободное место раздела с нашей папкой: первая строка df, путь в ней другой, потому что папка это ссылка."""
+    if "@@DF\n" in text:
+        text = text.split("@@DF\n", 1)[1].split("@@DFEND", 1)[0]
+    row = re.search(r"^/\S*\s+\d+\s+\d+\s+(\d+)\s+\d+%", text, re.M)
+    return int(row[1]) if row else None
 
 
 def verdict(libraries, need, manifests, hmi, loader, font, free_kb):
@@ -80,8 +82,8 @@ def verdict(libraries, need, manifests, hmi, loader, font, free_kb):
         missing = sorted(names - have)
         lines.append((not missing, f"{part}: " + ("все функции в прошивке есть" if not missing else "в прошивке нет " + ", ".join(missing))))
     lines.append((loader, "запуск отдельных программ (ldqnx.so.2): " + ("есть" if loader else "ldqnx.so.2 не найден")))
-    wide = b"toolbarHmiState" in hmi
-    lines.append((wide, "вид страницы со значками: " + ("поддерживается" if wide else "не найден, страниц такого вида нет")))
+    wide = b"toolbarHmiState" in (hmi or b"")
+    lines.append((wide, "вид страницы со значками: " + ("поддерживается" if wide else "HmiMain3D не найден, проверить нечем" if hmi is None else "страниц такого вида нет")))
     taken = ID in {int(i) for i in re.findall(r"<id>\s*(\d+)\s*</id>", manifests)}
     lines.append((not taken, f"номер плагина {ID}: " + ("уже занят другим плагином" if taken else "свободен")))
     lines.append((True, "шрифт iDrive: " + ("подходит" if not font else "шрифт не подходит (%s), будет похожий открытый" % font)))
@@ -118,26 +120,47 @@ def check(ip, port):
         text, files = parse(r.stdout)
     except ValueError as error:
         raise SystemExit(f"Не получилось: {error}. Проверьте кабель ENET, зажигание, порт (22 или 31) и пароль")
-    by_name = {path.rsplit("/", 1)[1]: body for path, body in files.items()}
-    folder = ROOT / "local" / "car"
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, body in by_name.items():
-        (folder / name).write_bytes(body)
-    libraries = {}
-    for name, body in by_name.items():
-        if ".so" in name or name == "HmiMain3D":
-            libraries[name] = symbols(body)[1]
-    lines = verdict(libraries, needs(), text, by_name.get("HmiMain3D", b""), LOADER.rsplit("/", 1)[1] in text, font_problem(by_name.get("Frutiger.ttf")), free_kb(text, RW))
-    report = "\n".join(("  да   " if ok else "  НЕТ  ") + line for ok, line in lines)
-    print("\n" + report + "\n\n" + ("Всё подходит." if all(ok for ok, _ in lines) else "Есть расхождения, ставить пока нельзя."))
-    (folder / "report.txt").write_text(report + "\n\n" + text, encoding="utf-8")
-    print("Пришлите файл", folder / "report.txt")
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    for path, body in files.items():
+        (FOLDER / path.rsplit("/", 1)[1]).write_bytes(body)
+    (FOLDER / "answer.txt").write_text(text, encoding="utf-8")
+    report(text)
+
+
+def again():
+    """Тот же разбор по уже скачанным файлам, без машины."""
+    for name in ("answer.txt", "report.txt"):   # report.txt: у первой версии ответ машины лежал только в нём
+        if (FOLDER / name).is_file():
+            return report((FOLDER / name).read_text(encoding="utf-8").split("\n\n", 1)[-1] if name == "report.txt" else (FOLDER / name).read_text(encoding="utf-8"))
+    raise SystemExit("Данных машины ещё нет: сначала  py -3 tools\\car.py check")
+
+
+def report(text):
+    files = {n: (FOLDER / n).read_bytes() for n in WANTED if (FOLDER / n).is_file()}
+    libraries, found = {}, []
+    for name in WANTED:
+        if name not in files:
+            found.append("%s: не найден" % name)
+            continue
+        note = ""
+        if name != "Frutiger.ttf":
+            try:
+                libraries[name] = symbols(files[name])[1]
+                note = ", имён %d" % len(libraries[name])
+            except (ValueError, struct.error, IndexError) as error:
+                note = ", не читается: %s" % error
+        found.append("%s: %d байт, %s%s" % (name, len(files[name]), hashlib.sha256(files[name]).hexdigest()[:16], note))
+    lines = verdict(libraries, needs(), text, files.get("HmiMain3D"), LOADER.rsplit("/", 1)[1] in text, font_problem(files.get("Frutiger.ttf")), free_kb(text))
+    out = "\n".join(("  да   " if ok else "  НЕТ  ") + line for ok, line in lines)
+    print("\n" + out + "\n\n" + ("Всё подходит." if all(ok for ok, _ in lines) else "Есть расхождения, ставить пока нельзя."))
+    (FOLDER / "report.txt").write_text(out + "\n" + "\n".join("  " + f for f in found) + "\n\n" + text, encoding="utf-8")
+    print("Пришлите файл", FOLDER / "report.txt")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Проверка NBT, только чтение")
-    p.add_argument("command", choices=["check"])
+    p.add_argument("command", choices=["check", "report"], help="check: прочитать машину; report: разобрать уже прочитанное")
     p.add_argument("--ip", default="169.254.199.99")
     p.add_argument("--port", type=int, default=22)
     a = p.parse_args()
-    check(a.ip, a.port)
+    check(a.ip, a.port) if a.command == "check" else again()
