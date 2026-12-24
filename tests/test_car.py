@@ -13,7 +13,9 @@ import car
 # ничего не пишет, не удаляет и не останавливает: ни перенаправлений, ни таких команд
 script = car.script()
 assert not re.search(r">(?!/dev/null)", script.replace("2>/dev/null", "")), script
-assert not set(re.findall(r"[a-z0-9_]+", script)) & {"rm", "mv", "cp", "ln", "mkdir", "touch", "chmod", "slay", "kill", "mount", "umount", "tee", "dd", "sed", "shutdown", "on"}
+assert not set(re.findall(r"[a-z0-9_]+", script)) & {"rm", "mv", "cp", "ln", "mkdir", "touch", "chmod", "slay", "kill", "mount", "umount", "tee", "sed", "shutdown", "on"}
+
+assert "of=" not in script + car.READ and "dd if=" in car.READ and not re.search(r">(?!/dev/null)", car.READ)   # dd только читает
 
 with tempfile.TemporaryDirectory() as t:   # тот же сценарий на папке, похожей на машину
     root = pathlib.Path(t)
@@ -74,4 +76,42 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_tyres
 assert car.tyre_line(test_tyres.program()) == (True, "шины: место в памяти iDrive найдено (9900d30)")
 assert car.tyre_line(b"\x7fELF") [0] and "--" in car.tyre_line(None)[1] and "--" in car.tyre_line(test_tyres.program(bar=0x60))[1]   # не помеха установке
+
+# iDrive из памяти процесса и живые шины: вместо машины обычная sh, поддельные pidin и /proc/<pid>/as
+with tempfile.TemporaryDirectory() as t:
+    root = pathlib.Path(t)
+    (root / "bin").mkdir()
+    (root / "bin/pidin").write_text("#!/bin/sh\necho '     pid Arguments'\necho '  4242 /opt/hmi/bin/zipped/HmiMain3D -c'\n")
+    (root / "bin/pidin").chmod(0o755)
+    (root / "proc/4242").mkdir(parents=True)
+    hmi = bytearray(test_tyres.program(pointer=0x8048F00))
+    whole = bytes(hmi)
+    struct.pack_into("<I", hmi, 0xF00, 0x9005FD0)          # объект есть и лежит на границе страниц
+    struct.pack_into("<I", hmi, 56, 0x5000)                 # в файле кусок лежал в другом месте
+    kind = test_tyres.tyres.find(whole)["type"]
+    thing = bytearray(struct.pack("<I", kind) + bytes(0x5C))
+    struct.pack_into("<8H", thing, 0x4E, 60, 61, 62, 63, 24, 23, 25, 0xFFFE)
+    def memory(thing):
+        with open(root / "proc/4242/as", "wb") as f:
+            f.seek(0x8048000); f.write(hmi)
+            f.seek(0x9005FD0); f.write(thing)
+            f.truncate(0x9010000)
+    memory(thing)
+    car.FOLDER = root / "local"
+    link = car.Car(["env", "PATH=%s/bin:/usr/bin:/bin" % t, "sh"], t)
+    pid = link.hmi_pid()
+    assert pid == 4242 and link.run("echo one; echo two") == b"one\ntwo\n"
+    program = link.program(pid)
+    assert test_tyres.tyres.find(program) == {**test_tyres.tyres.find(whole)}
+    assert car.wheels(link, pid, program) == [(2.4, 20), (2.3, 21), (2.5, 22), (None, 23)]
+    memory(bytes(0x60)); assert car.wheels(link, pid, program) == "не то, что ожидалось"
+    struct.pack_into("<I", hmi, 0xF00, 0); memory(thing)
+    assert car.wheels(link, pid, program) == "iDrive их ещё не открывал: зайдите в «Состояние а/м»"
+    link.close()
+    dead = car.Car(["false"], t)
+    try:
+        dead.run("echo x")
+        raise SystemExit("оборванная связь не замечена")
+    except ValueError:
+        pass
 print("car: all passed")

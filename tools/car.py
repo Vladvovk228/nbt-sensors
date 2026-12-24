@@ -1,6 +1,7 @@
 """Подойдёт ли плагин к вашему NBT. ТОЛЬКО ЧТЕНИЕ: одна команда по SSH читает файлы, в машине ничего не меняется.
 
   py -3 tools\\car.py check [--port 31] [--ip 169.254.199.99]
+  py -3 tools\\car.py tyres [--port 31]           давление и температура шин вживую
   py -3 tools\\car.py report      разобрать ещё раз уже прочитанное, без машины
 
 Пароль спросит сам ssh, вводите его вы; программа его не видит. Ответ машины остаётся в local/car (в git не попадает).
@@ -12,6 +13,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -31,6 +33,90 @@ WANTED = {
 }
 OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa", "-oMACs=+hmac-sha1",
            "-oPreferredAuthentications=password,keyboard-interactive", "-oPubkeyAuthentication=no"]
+
+
+# Читает память процесса с целой страницы; пишет только в ответ
+READ = "dd if=%s/proc/%d/as bs=4096 skip=%d count=%d 2>/dev/null"
+BASE = 0x8048000   # с этого адреса лежит HmiMain3D
+
+
+class Car:
+    """Одна связь на всё: пароль спрашивается один раз, команды идут по очереди."""
+
+    def __init__(self, command, root=""):
+        self.root, self.n = root, 0
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def run(self, command):
+        self.n += 1
+        end = b"\n@@DONE%d\n" % self.n
+        try:
+            self.p.stdin.write(("%s; echo; echo @@DONE%d\n" % (command, self.n)).encode())
+            self.p.stdin.flush()
+        except OSError:
+            raise ValueError("связь прервалась") from None
+        out = bytearray()
+        while not out.endswith(end):
+            part = self.p.stdout.read1(1 << 16)
+            if not part:
+                raise ValueError("связь прервалась")
+            out += part
+        return bytes(out[:-len(end)])
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except OSError:
+            pass
+        self.p.wait(10)
+
+    def hmi_pid(self):
+        m = re.search(rb"(\d+)\s+\S*HmiMain3D", self.run("pidin -p HmiMain3D ar 2>/dev/null"))
+        if not m:
+            raise ValueError("iDrive (HmiMain3D) не запущен")
+        return int(m[1])
+
+    def read(self, pid, address, size):
+        page = address // 4096
+        data = self.run(READ % (self.root, pid, page, (address + size - 1) // 4096 - page + 1))
+        return data[address - page * 4096:][:size]
+
+    def program(self, pid):
+        """HmiMain3D из памяти: в машине сам файл после запуска не виден."""
+        data = self.read(pid, BASE, 0x2000000)
+        return from_memory(data) if data[:4] == b"\x7fELF" else None
+
+
+def from_memory(data):
+    """Снимок памяти как файл ELF: каждый кусок программы лежит там же, где в памяти."""
+    d = bytearray(data)
+    at, size, count = struct.unpack_from("<I", d, 28)[0], *struct.unpack_from("<HH", d, 42)
+    for i in range(count):
+        p = at + i * size
+        start, length = struct.unpack_from("<I", d, p + 8)[0], struct.unpack_from("<I", d, p + 16)[0]
+        if BASE <= start < BASE + len(d):
+            struct.pack_into("<I", d, p + 4, start - BASE)
+            struct.pack_into("<I", d, p + 16, min(length, BASE + len(d) - start))
+    struct.pack_into("<I", d, 32, 0)          # таблицы разделов в памяти нет
+    struct.pack_into("<HH", d, 48, 0, 0)
+    return bytes(d)
+
+
+def wheels(link, pid, program):
+    """[(бар, градусы)] в порядке iDrive или пояснение, почему нет."""
+    import tyres
+    f = tyres.find(program)
+    word = link.read(pid, f["pointer"], 4)
+    if len(word) < 4:
+        return "память iDrive не читается"
+    address = struct.unpack("<I", word)[0]
+    if not address:
+        return "iDrive их ещё не открывал: зайдите в «Состояние а/м»"
+    thing = link.read(pid, address, 0x60)
+    if len(thing) < 0x60 or struct.unpack_from("<I", thing)[0] != f["type"]:
+        return "не то, что ожидалось"
+    temp, bar = (struct.unpack_from("<4H", thing, f[k]) for k in ("temp", "bar"))
+    return [(b / 10 if b < 0xFFFE else None, t - 40 if t < 0xFFFE else None) for b, t in zip(bar, temp)]
 
 
 def script(root=""):
@@ -110,21 +196,74 @@ def font_problem(ttf):
     return None
 
 
-def check(ip, port):
-    print("Читаю файлы NBT, в машине ничего не меняется. Пароль введите сами:", flush=True)
+def connect(ip, port):
+    print("Читаю NBT, в машине ничего не меняется. Пароль введите сами:", flush=True)
     try:
-        r = subprocess.run(["ssh", "-p", str(port), *OPTIONS, "root@" + ip, script()], stdout=subprocess.PIPE)
+        return Car(["ssh", "-T", "-p", str(port), *OPTIONS, "root@" + ip, "sh"])
     except FileNotFoundError:
         raise SystemExit("Нет программы ssh: включите «Клиент OpenSSH» в дополнительных компонентах Windows")
-    try:
-        text, files = parse(r.stdout)
-    except ValueError as error:
-        raise SystemExit(f"Не получилось: {error}. Проверьте кабель ENET, зажигание, порт (22 или 31) и пароль")
+
+
+def fetch(link):
+    """Всё нужное из машины в local/car."""
+    text, files = parse(link.run(script()))
     FOLDER.mkdir(parents=True, exist_ok=True)
+    if not any(path.endswith("/HmiMain3D") for path in files):
+        print("Читаю программу iDrive из памяти, 32 МБ...", flush=True)
+        program = link.program(link.hmi_pid())
+        if program:
+            files["memory/HmiMain3D"] = program
+        else:
+            text += "\n@@NOPROGRAM\n" + link.run("ls -l /opt/hmi/bin /opt/hmi/bin/zipped /*/bin/dd /opt/*/bin/dd /usr/bin/dd /proc/%d 2>&1; type dd" % link.hmi_pid()).decode("utf-8", "replace")
     for path, body in files.items():
         (FOLDER / path.rsplit("/", 1)[1]).write_bytes(body)
     (FOLDER / "answer.txt").write_text(text, encoding="utf-8")
+    return text
+
+
+def check(ip, port):
+    link = connect(ip, port)
+    try:
+        text = fetch(link)
+    except ValueError as error:
+        raise SystemExit(f"Не получилось: {error}. Проверьте кабель ENET, зажигание, порт (22 или 31) и пароль")
+    finally:
+        link.close()
     report(text)
+
+
+def watch(ip, port):
+    """Живые шины, пока не нажмут Ctrl+C. Для сверки со штатной страницей."""
+    link = connect(ip, port)
+    try:
+        pid = link.hmi_pid()
+        program = readable((FOLDER / "HmiMain3D").read_bytes()) if (FOLDER / "HmiMain3D").is_file() else None
+        if not program:
+            print("Читаю программу iDrive из памяти, 32 МБ...", flush=True)
+            program = link.program(pid)
+            if not program:
+                raise ValueError("программа iDrive не читается, пришлите отчёт  py -3 tools\\car.py check")
+            FOLDER.mkdir(parents=True, exist_ok=True)
+            (FOLDER / "HmiMain3D").write_bytes(program)
+        print("\nСверьте со штатной «Состояние а/м». Остановка: Ctrl+C\n   число 1        число 2        число 3        число 4")
+        last = None
+        with open(FOLDER / "tyres.txt", "a", encoding="utf-8") as log:
+            while True:
+                now = wheels(link, pid, program)
+                if now != last:
+                    last = now
+                    line = now if isinstance(now, str) else "  ".join("%4s бар %3s°" % ("--" if b is None else "%.1f" % b, "--" if c is None else c) for b, c in now)
+                    line = time.strftime("%H:%M:%S  ") + line
+                    print(line, flush=True)
+                    log.write(line + "\n")
+                    log.flush()
+                time.sleep(2)
+    except ValueError as error:
+        raise SystemExit(f"Не получилось: {error}")
+    except KeyboardInterrupt:
+        print("Записано в", FOLDER / "tyres.txt")
+    finally:
+        link.close()
 
 
 def again():
@@ -173,8 +312,8 @@ def report(text):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Проверка NBT, только чтение")
-    p.add_argument("command", choices=["check", "report"], help="check: прочитать машину; report: разобрать уже прочитанное")
+    p.add_argument("command", choices=["check", "report", "tyres"], help="check: прочитать машину; report: разобрать уже прочитанное; tyres: шины вживую")
     p.add_argument("--ip", default="169.254.199.99")
     p.add_argument("--port", type=int, default=22)
     a = p.parse_args()
-    check(a.ip, a.port) if a.command == "check" else again()
+    {"check": check, "tyres": watch, "report": lambda *_: again()}[a.command](a.ip, a.port)
