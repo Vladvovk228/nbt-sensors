@@ -93,10 +93,10 @@ inline void overview(const App& a, long long ms, Scene& s) {
     for (int i = 0; i < kWheels; ++i) tyre(s, w.w[i], w.state(i), i);
     s.mask("engine", 106, 254, oc);
     s.mask("gearbox", 217, 252, gc);
-    s.text("small", "масло", 174, 220, DIM);
-    s.text("scheme", Str(oil, 0, "°").s, 174, 250, oc);
-    s.text("scheme", Str(cool, 0, "°").s, 174, 314, INK);
-    s.text("small", "антифриз", 174, 336, DIM);
+    s.text("small", "масло", 168, 220, DIM);
+    s.text("scheme", Str(oil, 0, "°").s, 168, 250, oc);
+    s.text("scheme", Str(cool, 0, "°").s, 168, 314, INK);
+    s.text("small", "антифриз", 168, 336, DIM);
     s.text("scheme", Str(atf, 0, "°").s, 283, 250, gc, 'c');
     s.text("small", "АКПП", 283, 311, DIM, 'c');
     s.text("batt", Str(bat, 0, "%").s, 560, 268, INK, 'c');
