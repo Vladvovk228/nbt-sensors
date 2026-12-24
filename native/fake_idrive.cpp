@@ -196,6 +196,7 @@ static void damage() {
     reset(); spawned = 0; program("synthetic.log");
     a = create(); setFocus(true); run(6000);
     CHECK(a && spawned == 4 && frames() == 0);
+    CHECK(text("plugin/tries").empty() && text("plugin/proven").empty());   // рисовать не может: рабочей не считаем, будет откат
     pluginAppInfo.destroy(a);
     program("nbt_sensors");
 

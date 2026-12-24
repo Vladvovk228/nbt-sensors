@@ -188,6 +188,9 @@ def start(emulator, image):
     stop("эмулятор сразу закрылся:\n" + (image.parent / "viewer.log").read_text(errors="replace")[-2000:])
 
 
+NOISE = ("NBT_VFAST", "NBT_SPORTS", "NBT_KEYBOARD", "NBT_WAL_LIFECYCLE")   # служебные строки эмулятора, в архиве они остаются
+
+
 def last_run(emulator):
     """Последний запуск именно с нашим образом."""
     for run in sorted((emulator / RUNNER / "runs").glob("run-*"), reverse=True):
@@ -207,10 +210,10 @@ def report(emulator, target):
                 if f.is_file() and f.suffix != ".elf" and f.stat().st_size < 5_000_000:
                     z.write(f, folder.name + "/" + f.relative_to(folder).as_posix())
     serial = run / "serial_com1.log"
-    lines = [l.rstrip() for l in serial.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()] if serial.is_file() else []
+    lines = [l.rstrip() for l in serial.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip() and not l.startswith(NOISE)] if serial.is_file() else []
     ours = [l for l in lines if "NBT_SENSORS" in l]
     return "Плагин написал:\n%s\n\nКонец журнала загрузки (всего строк: %d):\n%s" % (
-        "\n".join(ours) or "  ничего", len(lines), "\n".join(lines[-45:]))
+        "\n".join(ours) or "  ничего", len(lines), "\n".join(lines[-15:]))
 
 
 def main():

@@ -179,7 +179,8 @@ public:
         const long long now = nowMs();
         ++m.pluginBeat;
         if (!g_subscribed && now - g_created >= kSubscribeAfterMs) { g_subscribed = true; subscribe(true); log("subscribed to car data", kProperties); }
-        if (!g_proven && now - g_created >= NBTS_PROVEN_MS) {   // iDrive с нами работает: загрузчик, счёт заново
+        // iDrive с нами работает и рисовать получается: загрузчик начнёт счёт заново. Иначе в следующий раз он возьмёт другую версию
+        if (!g_proven && now - g_created >= NBTS_PROVEN_MS && (*g_service).running()) {
             g_proven = true;
             const bool ok = writeSmall(NBTS_SLOT "/tries", "0") && writeSmall(NBTS_SLOT "/proven", "yes\n");
             log(ok ? "this version works, marked" : "cannot mark this version");

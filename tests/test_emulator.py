@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as t:   # папка эмулятора: не
     e.check(t)
     run = t / e.RUNNER / "runs/run-2"
     run.mkdir(parents=True)
-    (run / "serial_com1.log").write_bytes(b"boot\r\n\r\nNBT_SENSORS 1 create 0\r\nother\r\n\xff\xfe last\r\n")
+    (run / "serial_com1.log").write_bytes(b"boot\r\n\r\nNBT_SENSORS 1 create 0\r\nNBT_VFAST_PERF_QUEUE frame=1\r\nNBT_SPORTS_TICK_STATE x\r\nNBT_KEYBOARD_EVENT_POSTED n\r\nother\r\n\xff\xfe last\r\n")
     (run / "run-info.json").write_text('{"source_ifs": "D:\\\\x\\\\nbt-sensors_coding_12.ifs"}')
     (run / "original_qnx_hmi.elf").write_bytes(b"x" * 100)
     (run / "relay").mkdir()
@@ -99,6 +99,7 @@ with tempfile.TemporaryDirectory() as t:   # папка эмулятора: не
     assert e.last_run(t) == run
     text = e.report(t, t / "report.zip")
     assert "NBT_SENSORS 1 create 0" in text and text.rstrip().endswith("last") and "\n\n\n" not in text
+    assert "VFAST" not in text and "SPORTS" not in text and "KEYBOARD" not in text   # служебный шум эмулятора только в архиве
     with zipfile.ZipFile(t / "report.zip") as z:   # прошивку (.elf) в отчёт не кладём
         assert sorted(z.namelist()) == ["run-2/relay/renderer-stderr.log", "run-2/run-info.json", "run-2/serial_com1.log", "viewer-5/verification.json"]
     # уборка: только копии с нашим плагином, чужое не трогаем
