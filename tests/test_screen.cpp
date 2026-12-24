@@ -52,15 +52,23 @@ static void warmup() {
     temp(a, 70, 90, ms); a.second(ms); show(a, ms, 0);
     CHECK(find("Почти прогрет") && got(find("Почти прогрет")).color == kWarm);
     temp(a, 95, 95, ms += 1000); a.second(ms); show(a, ms, 0);
-    CHECK(find("Двигатель прогрет") && find("Можно полную нагрузку") && got(mask("engine")).color == kInk);
+    CHECK(find("Двигатель прогрет") && find("Можно полную нагрузку"));
+    // прогретое масло: двигатель и коробка на схеме зелёные, с числами вместе
+    CHECK(got(mask("engine")).color == kReady && got(mask("gearbox")).color == kReady && got(find("95°")).color == kReady);
     bool green = false, red = false;
     for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kPill) green = s.it[i].color == kReady;
     CHECK(green);
     temp(a, 135, 100, ms += 1000); a.second(ms); show(a, ms, 0);
     for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kPill) red = s.it[i].color == kHot;
-    CHECK(red && got(mask("engine")).color == kHot);
+    CHECK(red && got(mask("engine")).color == kHot && got(mask("gearbox")).color != kReady);
     CHECK(!find("Можно полную нагрузку"));     // перегрев: разрешать нагрузку нельзя
     CHECK(find("Масло перегрето"));
+    // коробка перегрета сама по себе: красная, хотя масло двигателя в норме; холодная до прогрева двигателя: синяя
+    temp(a, 95, 95, ms += 1000); a.feed("nbts.atf", "{\"atf\":125}", ms); a.second(ms); show(a, ms, 0);
+    CHECK(got(mask("gearbox")).color == kHot && got(mask("engine")).color == kReady);
+    App b;
+    temp(b, 30, 40, 0); b.feed("nbts.atf", "{\"atf\":25}", 0); b.second(0); show(b, 0, 0);
+    CHECK(got(mask("gearbox")).color == kCold);
 }
 
 static void tyres() {
@@ -71,7 +79,7 @@ static void tyres() {
     CHECK(mask("wheel3") && got(mask("wheel3")).color == kWarm && !mask("wheel0") && !mask("wheel1") && !mask("wheel2"));
     CHECK(got(find("2,6")).color == kInk && find("21°"));
     // подпись стоит у своего колеса: перед слева на схеме, левый борт внизу
-    CHECK(got(find("21°")).x < 400 && got(find("21°")).y < 200 && got(find("2,6")).x > 400 && got(find("2,6")).y > 400);
+    CHECK(got(find("21°")).x < 300 && got(find("21°")).y < 200 && got(find("2,6")).x > 380 && got(find("2,6")).y > 400);
     a.tyres.target[0] = 3; show(a, 0, 0);
     CHECK(find("низкое") && mask("wheel0") && got(mask("wheel0")).color == kHot);
     // источник замолчал: старые давления не показываем
@@ -99,7 +107,7 @@ static void peaksAndGraph() {
     show(a, 199000, 1);
     CHECK(find("111°") && find("пик на 3-й мин") && find("пик на 1-й мин"));
     CHECK(count(Item::kLine) == 2 * 39);       // точка раз в 5 секунд
-    for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kLine) CHECK(s.it[i].x >= 125 && s.it[i].w <= 726 && s.it[i].y >= 80 && s.it[i].h <= 425);
+    for (int i = 0; i < s.n; ++i) if (s.it[i].kind == Item::kLine) CHECK(s.it[i].x >= 120 && s.it[i].w <= 566 && s.it[i].y >= 80 && s.it[i].h <= 425);
     for (int i = 200; i < 3000; ++i) { temp(a, i % 7 ? 90 : -40, i % 5 ? 95 : 159, i * 1000LL); a.second(i * 1000LL); }
     show(a, 2999000, 1);
     CHECK(count(Item::kLine) == 240 && s.n < Scene::kMax);
@@ -110,9 +118,9 @@ static void sprint() {
     App a;
     char b[40];
     temp(a, 90, 90, 0);
-    for (int i = 0; i <= 30; ++i) { snprintf(b, sizeof b, "{\"speedActual\":%d}", i * 4); a.feed("driving.speedActual", b, i * 200); }
-    a.second(6000); show(a, 6000, 2);
-    CHECK(find("120") && texts("5,0") == 2 && texts("2,0") == 2 && texts("с") == 4);
+    for (int i = 0; i <= 55; ++i) { snprintf(b, sizeof b, "{\"speedActual\":%d}", i * 4); a.feed("driving.speedActual", b, i * 200); }
+    a.second(11000); show(a, 11000, 2);
+    CHECK(find("220") && texts("5,0") == 4 && texts("с") == 4);   // 0-100 и 100-200, последний и лучший
     CHECK(find("Масло 90°, можно") && got(find("Масло 90°, можно")).color == kReady);
     App c;
     temp(c, 40, 90, 0); c.second(0); show(c, 0, 2);

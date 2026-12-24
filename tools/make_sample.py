@@ -22,8 +22,9 @@ def speed_at(t):
     if t < 667: return 100 * ((t - 660) / 5.7) ** 0.82
     if t < 675: return 118.3 - (t - 667) * 4
     if t < 700: return 70
-    if t < 710: return 70 + (t - 700) * 8
-    return max(90, 150 - (t - 710) * 3)
+    if t < 702: return 70 + (t - 700) * 15
+    if t < 718: return 100 + 110 * ((t - 702) / 16) ** 0.88
+    return max(90, 210 - (t - 718) * 4)
 
 
 t = 0.0
@@ -43,4 +44,4 @@ while t < 900:
                        for k, b, d in (("fl", 2.2, 0), ("flt", 0, 1), ("fr", 2.2, 0), ("frt", 0, 0),
                                        ("rl", 2.4, 0), ("rlt", 0, 2), ("rr", 2.1, 0), ("rrt", 0, 3))})
     put("driving.speedActual", {"speedActual": v})
-    t = round(t + (0.2 if 654 <= t < 720 else 1.0), 1)
+    t = round(t + (0.2 if 654 <= t < 730 else 1.0), 1)

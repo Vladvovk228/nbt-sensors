@@ -33,8 +33,7 @@ template <class T> struct Place {
     T& operator*() { return *reinterpret_cast<T*>(bytes); }
 };
 
-enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kButtons = 4, kFirstIcon = 31, kIcons = 2, kFrameModel = 210 };   // NbtSensors.xml
-enum { kGridPage = 3 };                                          // сетка: видно, какую часть картинки показывает iDrive
+enum { kState = 10, kFocusEvent = 1, kFirstAction = 21, kButtons = kPages, kFirstIcon = 31, kFrameModel = 210 };   // NbtSensors.xml
 enum { kDrawEveryMs = 500, kSubscribeAfterMs = 3000, kQuietMs = 60000, kDemoSpeed = 4 };
 
 long long nowMs() { uint64_t n = 0; ClockTime(2, 0, &n); return (long long)(n / 1000000); }
@@ -132,22 +131,6 @@ private:
 };
 Place<Demo> g_demo;
 
-void drawGrid(const Pack& p, Canvas& c) {   // координаты внутри нашей картинки
-    memset(c.px, 24, sizeof c.px);
-    const Font f = p.font("24m");
-    char b[16];
-    for (int x = 0; x <= kViewW; x += 100) {
-        c.line(kViewX + x, kViewY, kViewX + x, kViewY + kViewH, 2, rgb(x % 200 ? 0x606468 : 0x5DB7FF));
-        snprintf(b, sizeof b, "%d", x);
-        for (int y = 45; y < kViewH; y += 100) f.draw(c, b, kViewX + x + 4, kViewY + y, rgb(0xF3F1EC));
-    }
-    for (int y = 0; y <= kViewH; y += 50) {
-        c.line(kViewX, kViewY + y, kViewX + kViewW, kViewY + y, 2, rgb(y % 100 ? 0x606468 : 0xFFB23E));
-        snprintf(b, sizeof b, "%d", y);
-        for (int x = 60; x < kViewW; x += 300) f.draw(c, b, kViewX + x, kViewY + y + 22, rgb(0xFFB23E));
-    }
-}
-
 void* worker(void*) {
     App& app = *g_state;
     Demo& demo = *g_demo;
@@ -178,15 +161,10 @@ void* worker(void*) {
         const unsigned want = g_view;
         if (!g_visible || g_frame.ready || (want == view && now - drawn < kDrawEveryMs)) continue;
         const int page = g_page;
-        if (page == kGridPage) {
-            if (want == view) continue;
-            drawGrid(pack, g_canvas);
-        } else {
-            buildScene(app, ms, page, scene);
-            if (want == view && scene.same(shown)) continue;
-            shown = scene;
-            if (!drawScene(pack, scene, g_canvas)) log("a letter or a picture is missing in assets.bin, page", page);
-        }
+        buildScene(app, ms, page, scene);
+        if (want == view && scene.same(shown)) continue;
+        shown = scene;
+        if (!drawScene(pack, scene, g_canvas)) log("a letter or a picture is missing in assets.bin, page", page);
         g_frame.size = (unsigned)pngEncode(g_canvas, g_frame.png, sizeof g_frame.png, kViewX, kViewY, kViewW, kViewH);
         view = want;
         drawn = now;
@@ -204,7 +182,7 @@ Place<bmw::PluginApp> g_appPlace;
 pthread_t g_thread;
 bool g_threadRuns = false, g_subscribed = false;
 long long g_created = 0;
-int g_buttons[kButtons] = {0, 1, 2, 3};
+int g_buttons[kButtons] = {0, 1, 2};
 
 void subscribe(bool on) {
     for (int i = 0; i < kProperties; ++i) {
@@ -215,12 +193,11 @@ void subscribe(bool on) {
     g_subscribed = on;
 }
 
-// Значки первых двух кнопок. Те, что посланы до открытия страницы, iDrive не показал (эмулятор, 24.12.2026), поэтому
-// шлём и при открытии. Остальные два берутся из NbtSensors_Images.zip: смотрим, какой способ сработает.
+// Значки разделов. Те, что посланы до открытия страницы, iDrive не показывает (эмулятор, 24.12.2026): шлём и при открытии.
 void sendIcons() {
     Pack pack;
     if (!pack.open(g_assets, g_assetsSize)) return;
-    for (int i = 0; i < kIcons; ++i) {
+    for (int i = 0; i < kButtons; ++i) {
         char icon[8];
         size_t n;
         snprintf(icon, sizeof icon, "icon%d", i);

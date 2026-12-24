@@ -13,12 +13,12 @@ struct App {
     Tyres tyres;
     Warmup warm;
     Peak oil, coolant, atf;
-    Sprint s100, s80;
+    Sprint s100, s200;
     enum { kHist = 121, kHistStep = 5000 };   // 10 минут
     double ho[kHist], hc[kHist];
     int nh;
     long long lastH;
-    App() : s100(0, 100), s80(80, 120), nh(0), lastH(-kHistStep) {}
+    App() : s100(0, 100), s200(100, 200), nh(0), lastH(-kHistStep) {}
 
     bool feed(const char* name, const char* json, long long ms) {
         if (!t.alive(ms)) tyres.clear();
@@ -27,8 +27,8 @@ struct App {
         const bool known = t.onCds(name, json);
         if (!strcmp(name, "driving.speedActual")) {
             const Value v = t.get(kSpeed, ms);
-            if (v.ok) { s100.onSpeed(v.v, ms); s80.onSpeed(v.v, ms); }
-            else { s100.sourceLost(); s80.sourceLost(); }
+            if (v.ok) { s100.onSpeed(v.v, ms); s200.onSpeed(v.v, ms); }
+            else { s100.sourceLost(); s200.sourceLost(); }
         }
         return known;
     }

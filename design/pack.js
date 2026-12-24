@@ -1,19 +1,19 @@
 // node design/pack.js build/assets.bin   Ресурсы для NBT из утверждённого макета. Формат: core/pack.hpp
-const { chromium } = require('playwright'), fs = require('fs'), { W, H, screens, background, plain, empty } = require('./screens.js'), { svg } = require('./page.js');
+const { chromium } = require('playwright'), fs = require('fs'), { W, H, CAR, screens, background, plain, empty } = require('./screens.js'), { svg } = require('./page.js');
 
 // Какие буквы нужны каждому шрифту. Если чего-то не хватит, упадёт test_assets.
 const N = '0123456789-−', FONTS = {
   '46b': N + ',Нет данныхДвигатель холодныйПочти прогретМасло перегрето', '30m': N + 'Можно полную нагрузкуНе нагружать ещё ≈ минПока без полной нагрузкиСнизить с',
-  '24m': N + 'барпик на -й мин', '26m': 'с', '26s': 'низкое ниже пары', '32s': N + '°Масло , можно рано', '34s': N + '°', '38b': N + '° км', '27b': N + '%',
+  '24m': N + 'барпик на -й мин', '26m': 'с', '26s': 'низкое ниже пары', '32s': N + '°Масло , можно рано', '34s': N + '°', '34b': N + '° км', '25b': N + '%',
   '50b': N + '°', '50s': N + ',', '60b': N + '°', '74b': N + ',', '200b': N
 };
 const WEIGHT = { m: 500, s: 600, b: 700 };
 const pill = (x, y, w, h, r, o) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${o}/>`, on = (w, f = 1) => `fill="#fff" fill-opacity="${f}" stroke="#fff" stroke-width="${w}"`;
 const MASKS = {   // белым по чёрному; место на экране задаёт core/screen.hpp
-  wheel: [96, 38, pill(4, 4, 88, 30, 8, on(2))],
-  engine: [140, 40, `<g transform="translate(-42 20)">${pill(46, -15, 132, 30, 7, on(2.4, .22))}<g fill="none" stroke="#fff" stroke-width="2.2">${[0, 1, 2, 3, 4, 5].map(i => `<circle cx="${62 + i * 20}" cy="0" r="7"/>`).join('')}</g></g>`],
-  gearbox: [114, 44, `<path transform="translate(-174 22)" d="M178 -13L206 -17H232L284 -7V7L232 17H206L178 13Z" stroke-linejoin="round" ${on(2.2, .22)}/>`],
-  box: [388, 68, pill(4, 4, 380, 60, 8, 'fill="none" stroke="#fff" stroke-width="2"')]
+  wheel: [82, 32, `<g transform="translate(40.8 16) scale(${CAR})">${pill(-44, -15, 88, 30, 8, on(2))}</g>`],
+  engine: [120, 36, `<g transform="translate(-34 18) scale(${CAR})">${pill(46, -15, 132, 30, 7, on(2.4, .22))}<g fill="none" stroke="#fff" stroke-width="2.2">${[0, 1, 2, 3, 4, 5].map(i => `<circle cx="${62 + i * 20}" cy="0" r="7"/>`).join('')}</g></g>`],
+  gearbox: [98, 40, `<path transform="translate(-145 20) scale(${CAR})" d="M178 -13L206 -17H232L284 -7V7L232 17H206L178 13Z" stroke-linejoin="round" ${on(2.2, .22)}/>`],
+  box: [298, 68, pill(4, 4, 290, 60, 8, 'fill="none" stroke="#fff" stroke-width="2"')]
 };
 
 (async () => {
@@ -58,13 +58,12 @@ const MASKS = {   // белым по чёрному; место на экран�
   for (const [i, s] of ['overview', 'temps', 'sprint'].entries()) { await svg(big, screens[s](empty), W, H); out.push([`bg${i}`, 1, W, H, pack(await smooth(), W)]); }
   background(false);
   for (const [n, [w, h, s]] of Object.entries(MASKS)) { await svg(p, s, w, h); const m = grey(await pixels(w, h)); for (const k of n === 'wheel' ? [0, 1, 2, 3] : ['']) out.push([n + k, 2, w, h, m]); }
-  // Значки боковой панели: белые на прозрачном, готовые PNG. Лежат и в ресурсах, и отдельно для native/resources.py
+  // Значки боковой панели: белые на прозрачном, готовые PNG.
   const icon = s => `<g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${s}</g>`;
   for (const [i, s] of [
     '<path d="M8 34V27L13 25L18 15H38L43 25L48 27V34H43M35 34H21M13 34H8"/><circle cx="17" cy="35" r="4.5"/><circle cx="39" cy="35" r="4.5"/><path d="M15 25H41"/>',
     '<path d="M23 32V12a5 5 0 0 1 10 0V32a9 9 0 1 1 -10 0Z"/><path d="M28 20V38" stroke-width="5"/><path d="M39 14H45M39 21H45M39 28H45"/>',
-    '<circle cx="28" cy="32" r="15"/><path d="M28 32L35 24M24 9H32M28 9V17M40 18L43 15"/>',
-    '<path d="M10 12H46V44H10ZM10 28H46M22 12V44M34 12V44"/>'].entries()) {
+    '<circle cx="28" cy="32" r="15"/><path d="M28 32L35 24M24 9H32M28 9V17M40 18L43 15"/>'].entries()) {
     await svg(p, icon(s), 56, 56); await p.addStyleTag({ content: 'body{background:none!important}' });
     out.push([`icon${i}`, 4, 0, 0, await p.screenshot({ clip: { x: 0, y: 0, width: 56, height: 56 }, omitBackground: true })]);
   }

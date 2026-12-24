@@ -16,7 +16,12 @@ static void frames(const App& a, long long ms) {
             const Item& t = s.it[i];
             const double w = p.font(t.font).width(t.s), l = t.align == 'l' ? t.x : t.align == 'r' ? t.x - w : t.x - w / 2;
             // свободное место: страница 0 делится схемой и панелью, на странице 1 подпись пика не доходит до чисел
-            const double max = page == 0 && t.x < 740 ? 740 : page == 1 && t.align == 'l' ? 966 : kViewX + kViewW - 4;
+            const double max = page == 0 && t.x < 630 ? 628 : page == 1 && t.align == 'l' ? 790 : t.y > 235 && t.y < 320 ? 1004 : kViewX + kViewW - 8;   // справа посередине кнопка OPT
+            for (int k = 0; k < i; ++k) if (s.it[k].kind == Item::kText && fabs(s.it[k].y - t.y) < 14) {
+                const Item& u = s.it[k];
+                const double uw = p.font(u.font).width(u.s), ul = u.align == 'l' ? u.x : u.align == 'r' ? u.x - uw : u.x - uw / 2;
+                if (l < ul + uw + 2 && ul < l + w + 2) { printf("page %d: '%s' on '%s'\n", page, t.s, u.s); CHECK(!"texts apart"); }
+            }
             if (l < kViewX + 4 || l + w > max) { printf("page %d: '%s' %.0f..%.0f\n", page, t.s, l, l + w); CHECK(!"text fits"); }
         }
     }
@@ -39,6 +44,7 @@ int main(int argc, char** argv) {
             snprintf(t, sizeof t, "{\"temperature\":{\"engine\":%d,\"oil\":%d}}", oils[i] / 2 - 10, oils[i] - (90 - k) / 9);
             a.feed("engine.temperature", t, ms);
             snprintf(t, sizeof t, "{\"speedActual\":%d}", k * 5); a.feed("driving.speedActual", t, ms);
+            a.feed("driving.gear", "{\"gear\":5}", ms);
             a.feed("nbts.atf", oils[i] < 0 ? "{\"atf\":-30}" : "{\"atf\":128}", ms);
             a.feed("sensors.battery", "{\"battery\":100}", ms);
             a.feed("sensors.fuel", "{\"fuel\":{\"range\":1299,\"tanklevel\":70}}", ms);
@@ -50,6 +56,8 @@ int main(int argc, char** argv) {
         a.t.sourceAlive(ms + 200 * 60000LL); a.oil.atMs = a.coolant.atMs = 998 * 60000LL;
         frames(a, ms + 200 * 60000LL);
     }
+    // соседние надписи и числа одной строки не налезают друг на друга даже при самых длинных значениях
+    CHECK(kViewW == 945 && kViewH == 412);   // измерено сеткой в эмуляторе 24.12.2026
     free(b);
     printf(bad ? "%d failed\n" : "assets: all passed\n", bad);
     return bad != 0;

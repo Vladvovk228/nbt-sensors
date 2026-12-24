@@ -94,13 +94,14 @@ int main(int, char** argv) {
     bmw::PluginApp* a = create();
     CHECK(a && apps == 1 && started == 1 && !strcmp(pluginAppInfo.name, "NbtSensors"));
     CHECK(create() == 0);   // второй экземпляр не создаётся
-    CHECK(focus.count(10) && actions.count(21) && actions.count(22) && actions.count(23) && actions.count(24));
+    CHECK(focus.count(10) && actions.count(21) && actions.count(22) && actions.count(23) && !actions.count(24));
     run(3500);
     CHECK(cds.count("engine.temperature") && cds.count("driving.speedActual") && cds.count("driving.gear") && cds.count("sensors.battery"));
-    CHECK(images[31].size() == 1 && images[32].size() == 1);
+    CHECK(images[31].size() == 1 && images[32].size() == 1 && images[33].size() == 1);
     CHECK(images[31].size() && images[31][0].compare(1, 3, "PNG") == 0);
     CHECK(frames() == 0);   // страница закрыта: ничего не рисуем
     setFocus(true); run(700);
+    CHECK(last().size() > 24 && (unsigned char)last()[18] * 256 + (unsigned char)last()[19] == 945);   // ширина в заголовке PNG
     CHECK(frames() == 1 && last("p-nodata.png").compare(1, 3, "PNG") == 0);
     const std::string empty = last();
     send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}");
@@ -113,19 +114,18 @@ int main(int, char** argv) {
     CHECK(frames() == quiet);   // числа те же: iDrive не трогаем
     press(22); run(800); const std::string temps = last("p-temps.png");
     press(23); run(800); const std::string sprint = last("p-sprint.png");
-    press(24); run(800); const std::string grid = last("p-grid.png");
-    CHECK(temps != sprint && sprint != grid && frames() == quiet + 3);
+    CHECK(temps != sprint && frames() == quiet + 2);
     press(21); run(800);
     for (int i = 0; i < 500; ++i) send("engine.temperature", i & 1 ? "{\"temperature\":{\"engine\":88,\"oil\":94}}" : "мусор вместо JSON и очень длинная строка, которая не помещается в отведённое место, потому что её длина больше, чем плагин готов хранить для одного значения, и это не должно ничего сломать");
     run(1200);
-    CHECK(frames() > quiet + 4 && frames() <= quiet + 6);   // 500 сообщений не дают потока кадров; пик масла может прийти следующим кадром
+    CHECK(frames() > quiet + 3 && frames() <= quiet + 5);   // 500 сообщений не дают потока кадров; пик масла может прийти следующим кадром
     setFocus(false); run(300);
     const size_t hidden = frames();
     send("engine.temperature", "{\"temperature\":{\"engine\":70,\"oil\":71}}"); run(1500);
     CHECK(frames() == hidden);
     setFocus(true); run(700);
     CHECK(frames() == hidden + 1);   // вернулись: сразу свежий кадр
-    CHECK(images[31].size() == 3 && images[32].size() == 3);   // значки шлём и при каждом открытии
+    CHECK(images[31].size() == 3 && images[33].size() == 3);   // значки шлём и при каждом открытии
     pluginAppInfo.destroy(a);
     CHECK(apps == 0 && stopped == 1 && cds.empty());
     const size_t gone = frames();

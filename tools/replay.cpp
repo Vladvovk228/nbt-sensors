@@ -7,7 +7,7 @@
 using namespace nbts;
 
 static void jv(const char* k, const Value& v) {
-    if (v.ok) printf("\"%s\":%.2f,", k, v.v); else printf("\"%s\":null,", k);
+    if (v.ok) printf("\"%s\":%.4f,", k, v.v); else printf("\"%s\":null,", k);
 }
 static void jp(const char* k, const Peak& p) {
     printf("\"%s\":{", k); jv("v", p.max); printf("\"at\":%lld},", p.atMs / 1000);
@@ -19,7 +19,7 @@ static void json(const App& a, long long ms) {
     jv("warmLeft", a.warm.secondsLeft());
     printf("\"warm\":%d,", (int)a.warm.state());
     jp("peakOil", a.oil); jp("peakCoolant", a.coolant); jp("peakAtf", a.atf);
-    jv("s100", a.s100.last); jv("s100best", a.s100.best); jv("s80", a.s80.last); jv("s80best", a.s80.best);
+    jv("s100", a.s100.last); jv("s100best", a.s100.best); jv("s200", a.s200.last); jv("s200best", a.s200.best);
     printf("\"tyres\":[");
     for (int i = 0; i < kWheels; ++i) {
         printf("%s{", i ? "," : "");
@@ -83,7 +83,7 @@ int main(int argc, char** argv) {
     fclose(f);
     if (js) { fprintf(stderr, "no such second in the recording\n"); return 1; }
     if (a.s100.best.ok) printf("0-100: %.1f s\n", a.s100.best.v);
-    if (a.s80.best.ok) printf("80-120: %.1f s\n", a.s80.best.v);
+    if (a.s200.best.ok) printf("100-200: %.1f s\n", a.s200.best.v);
     if (a.oil.max.ok) printf("oil peak: %.0f C at %lld s\n", a.oil.max.v, a.oil.atMs / 1000);
     fprintf(stderr, "%d lines the core does not use\n", unknown);
     return ms >= 0 ? 0 : 1;
