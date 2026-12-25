@@ -80,7 +80,7 @@ def main():
         parts = [t / str(i) for i in (1, 2, 3, 4)]
         for d in parts:
             (d / "plugin").mkdir(parents=True)
-        fake = [*CXX, "-DNBTS_FAKE", '-DNBTS_RAM="."', '-DNBTS_SLOT="plugin"', '-DNBTS_SHARED="shared"', "-DNBTS_PROVEN_MS=4000",
+        fake = [*CXX, "-DNBTS_FAKE", '-DNBTS_RAM="."', '-DNBTS_SLOT="plugin"', '-DNBTS_SHARED="shared"', '-DNBTS_KEEP="."', "-DNBTS_PROVEN_MS=4000",
                 "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-c"]
         musl = ["-target", "x86-linux-musl", "-static", "-mstackrealign", "-O1", "-Wall", "-Wno-unused-private-field"]
         run("c++", *fake, HERE / "plugin.cpp", "-o", t / "plugin.o")

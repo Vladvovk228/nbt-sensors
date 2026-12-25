@@ -6,6 +6,7 @@
 #include "../core/png.hpp"
 #include "../core/tyre_memory.hpp"
 #include "gearbox_link.hpp"
+#include "../core/records.hpp"
 
 #ifndef NBTS_ORPHAN_MS
 #define NBTS_ORPHAN_MS 30000   // столько без признаков жизни iDrive: выходим сами
@@ -85,6 +86,28 @@ private:
     uint8_t shown_[16];
 };
 
+// Лучшие замеры. Две короткие записи на рекорд, а не раз в секунду: флеш-память не изнашивается.
+class Records {
+public:
+    Records() { saved_[0] = 0; }
+    void load(App& a, Log& log) {
+        size_t n = 0;
+        if (uint8_t* s = readFile(NBTS_KEEP "/best", &n)) { memcpy(saved_, s, n < sizeof saved_ - 1 ? n : sizeof saved_ - 1); free(s); }
+        if (loadRecords(saved_, a)) log("records loaded");
+    }
+    void keep(const App& a, Log& log) {
+        char t[sizeof saved_] = "";
+        if (!saveRecords(a, t, sizeof t) || !strcmp(t, saved_)) return;
+        memcpy(saved_, t, sizeof t);   // и при неудаче: не пробовать каждую секунду
+        FILE* f = fopen(NBTS_KEEP "/best.tmp", "w");
+        bool ok = f && fprintf(f, "%s", t) > 0;
+        if (f) ok = !fclose(f) && ok;
+        log(ok && !rename(NBTS_KEEP "/best.tmp", NBTS_KEEP "/best") ? "new record saved" : "cannot save the record");
+    }
+private:
+    char saved_[40];
+};
+
 Canvas canvas;
 
 int serve(Shared& m) {
@@ -94,6 +117,7 @@ int serve(Shared& m) {
     static Demo demo;
     static TyreReader tyres;
     static GearboxLink gearbox;
+    static Records records;
     size_t size;
     const uint8_t* assets = readFile(NBTS_SLOT "/assets.bin", &size);
     Pack pack;
@@ -108,6 +132,7 @@ int serve(Shared& m) {
         gearbox.open(line);
     }
     log("drawing program started, demo", demo.on());
+    if (!demo.on()) records.load(app, log);
     const bool crash = demo.on() && fopen(NBTS_RAM "/nbt-sensors-crash", "r");   // испытание: emulator.py --test crash
 
     buildScene(app, nowMs(), 0, scene);
@@ -148,6 +173,7 @@ int serve(Shared& m) {
                 second = now / 1000;
                 if (m.heard && second - (long long)m.heard < kQuietSec) app.t.sourceAlive(now);   // CDS молчит, пока ничего не меняется
                 app.second(now);
+                records.keep(app, log);
                 tyres.poll(now, app.tyres, log);
             }
             // не на странице разгона и не в спящей машине: лишние вопросы не дали бы блокам уснуть

@@ -253,6 +253,21 @@ static void gearbox() {
     pluginAppInfo.destroy(a);
     kill(g, SIGKILL); waitpid(g, 0, 0);
     unlink("plugin/gearbox.cfg");
+
+    // рекорд записан сразу, читается при следующем включении, без нового рекорда файл не трогаем
+    reset(); a = create(); run(3600);
+    CHECK(access("best", F_OK));
+    for (int v = 0; v <= 110; v += 10) { char j[40]; snprintf(j, sizeof j, "{\"speedActual\":%d}", v); send("driving.speedActual", j); run(300); }
+    run(1200);
+    const std::string best = text("best");
+    CHECK(best.size() > 5 && best[0] == '3' && best.find(" 0\n") != std::string::npos && access("best.tmp", F_OK));
+    pluginAppInfo.destroy(a);
+    CHECK(!unlink("best")); f = fopen("best", "w"); fputs("2.90 0\n", f); fclose(f);
+    reset(); a = create(); run(3600);
+    CHECK(text("nbt-sensors-svc.log").find("records loaded") != std::string::npos);
+    for (int v = 0; v <= 110; v += 10) { char j[40]; snprintf(j, sizeof j, "{\"speedActual\":%d}", v); send("driving.speedActual", j); run(300); }
+    run(1200); CHECK(text("best") == "2.90 0\n");
+    pluginAppInfo.destroy(a);
 }
 
 static void damage() {

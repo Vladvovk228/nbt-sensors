@@ -3,6 +3,7 @@
 #include "../core/tyres.hpp"
 #include "../core/tyre_memory.hpp"
 #include "../core/gearbox.hpp"
+#include "../core/records.hpp"
 #include "../core/app.hpp"
 #include "check.hpp"
 using namespace nbts;
@@ -179,6 +180,21 @@ int main() {
         a.feed("engine.temperature", "{\"temperature\":{\"engine\":80,\"oil\":81}}", 0);
         a.gearbox(true, 48); CHECK(a.t.get(kAtf, 100).v == 48 && !a.t.get(kOil, 60000).ok);
         a.gearbox(false, 0); CHECK(!a.t.get(kAtf, 100).ok);
+    }
+    {   // рекорды переживают выключение
+        App a, b;
+        char t[64];
+        CHECK(!saveRecords(a, t, sizeof t));                 // сохранять нечего
+        a.s100.best.set(5.68); CHECK(saveRecords(a, t, sizeof t) && !strcmp(t, "5.68 0\n"));
+        a.s200.best.set(14.4); CHECK(saveRecords(a, t, sizeof t) && !strcmp(t, "5.68 14.40\n"));
+        CHECK(loadRecords(t, b) && near(b.s100.best.v, 5.68, 1e-9) && near(b.s200.best.v, 14.4, 1e-9) && !b.s100.last.ok);
+        App c;
+        CHECK(loadRecords("5.68 0\n", c) && c.s100.best.ok && !c.s200.best.ok);
+        static const char* const junk[] = {"", "x", "5.68", "0 0\n", "0.30 -4\n", "999 999\n"};
+        for (size_t i = 0; i < sizeof junk / sizeof *junk; ++i) { App d; CHECK(!loadRecords(junk[i], d) && !d.s100.best.ok && !d.s200.best.ok); }
+        // новый результат хуже: рекорд прежний
+        for (int i = 0; i <= 22; ++i) { char j[40]; snprintf(j, sizeof j, "{\"speedActual\":%d}", i * 5); b.feed("driving.speedActual", j, i * 500); }
+        CHECK(b.s100.last.ok && b.s100.last.v > 9 && near(b.s100.best.v, 5.68, 1e-9));
     }
     printf(bad ? "%d failed\n" : "telemetry: all passed\n", bad);
     return bad != 0;

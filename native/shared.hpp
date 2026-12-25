@@ -11,6 +11,7 @@
 #define NBTS_RAM "/fs/ram3"
 #define NBTS_SLOT "/fs/ram3/nbt-sensors-slot"   // ссылка загрузчика на выбранный слот
 #define NBTS_SHARED "/dev/shmem/nbt-sensors"
+#define NBTS_KEEP "/var/opt/hmi/data/rw/NbtSensorsRT"   // общее для обоих слотов: обновление плагина рекорды не стирает
 #endif
 
 namespace nbts {
