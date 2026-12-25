@@ -2,45 +2,61 @@
 // надписи рисует плагин (core/screen.hpp), шрифт добавляет tools/fonts.py. Формат файла: core/pack.hpp.
 // Фон чёрный, заголовок и линии по краям рисует сам iDrive.
 const { chromium } = require('playwright'), fs = require('fs');
-const W = 1280, H = 480, CAR = 0.84;
-const DEFS = '<defs><linearGradient id="ru"><stop offset="0" stop-color="#C6D0D8"/><stop offset=".5" stop-color="#6D7882"/><stop offset="1" stop-color="#6D7882" stop-opacity=".12"/></linearGradient></defs>';
+const W = 1280, H = 480;
+const DEFS = '<defs><linearGradient id="ru"><stop offset="0" stop-color="#C6D0D8"/><stop offset=".5" stop-color="#6D7882"/><stop offset="1" stop-color="#6D7882" stop-opacity=".12"/></linearGradient><radialGradient id="lamp"><stop stop-color="#DDEEFF"/><stop offset="1" stop-color="#DDEEFF" stop-opacity="0"/></radialGradient><radialGradient id="stop"><stop stop-color="#FF4030"/><stop offset="1" stop-color="#FF4030" stop-opacity="0"/></radialGradient><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter></defs>';
 const rule = (x, y, w) => `<rect x="${x}" y="${y - .75}" width="${w}" height="1.8" fill="url(#ru)"/>`;
 const bar = (y, c) => `<rect x="596" y="${y - 27}" width="7" height="60" rx="3.5" fill="${c}"/>`;
 
-// BMW F10 сверху, перед слева: левый борт внизу. 640 x 240 в масштабе CAR, ось симметрии y = 0, 1 точка = 7.65 мм.
-// По размерам F10: база 2968, передний свес 832, ширина 1860 мм; четыре двери, стойки, ноздри, фары с кольцами
-const half = `
-  <path d="M2 0C2 28 4 49 9 65C16 86 33 100 62 107C88 113 110 114 140 114C190 115 220 115 260 115H440C490 116 540 117 574 111C607 105 627 92 634 70C638 52 639 24 639 0"/>
-  <path d="M196 0C197 36 204 66 221 92M284 0C284 30 287 52 295 71M221 92L295 71M295 71C340 77 412 78 463 72C468 50 470 28 470 0M463 72L535 82C543 58 547 30 547 0"/>
-  <path d="M238 97L300 80C350 85 410 86 462 81L508 89C494 95 478 98 462 99C400 102 320 102 238 97Z" stroke-width="1.8"/>
-  <path d="M350 84V101M357 84V101M455 82L461 99" stroke-width="1.8"/>
-  <path d="M233 114C227 108 228 102 238 97M354 115V101M455 116C474 113 480 106 474 98" stroke-width="1.8"/>
-  <path d="M318 108H341M424 108H447" stroke-width="3"/>
-  <path d="M243 114C238 123 240 133 249 137L265 134C266 126 261 118 255 114"/>
-  <path d="M3 3C2 15 4 27 8 33C13 37 20 35 21 28C22 19 22 10 21 3Z" stroke-width="2"/>
-  <path d="M7 45C11 66 28 88 63 101C62 86 46 66 21 44Z" stroke-width="1.8"/>
-  <circle cx="27" cy="66" r="5.5" stroke-width="1.6"/><circle cx="43" cy="83" r="5.5" stroke-width="1.6"/>
-  <path d="M25 42C44 58 66 72 92 79C130 87 175 91 214 92M27 25C52 28 76 32 97 37" stroke-width="1.6" opacity=".7"/>
-  <path d="M636 52C632 80 616 98 585 108L581 99C602 91 613 75 616 54Z" stroke-width="1.8"/>
-  <path d="M540 82C566 82 596 76 610 58M618 48C620 32 621 16 621 0" stroke-width="1.6" opacity=".75"/>
-  <path d="M306 0V37C306 44 310 48 317 48H366C373 48 377 44 377 37V0" stroke-width="1.5" opacity=".55"/>`;
-const wheel = (x, y) => `<rect x="${x - 44}" y="${y - 15}" width="88" height="30" rx="8" fill="#17181A" stroke="#C9C6C0" stroke-width="2"/>`;
-const car = `<g transform="translate(72 272) scale(${CAR})" fill="none" stroke-linejoin="round" stroke-linecap="round">
-  <g stroke="#8C8A86" stroke-width="2.4">${half}<g transform="scale(1 -1)">${half}</g></g>
-  ${wheel(108, 100)}${wheel(108, -100)}${wheel(495, 100)}${wheel(495, -100)}
-  <g stroke="#6B6966" stroke-width="3"><path d="M284 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="#000"/></g></g>
-  <rect x="528" y="242" width="64" height="58" rx="6" fill="#000" stroke="#8C8A86" stroke-width="2"/>`;
+const CALM = [[118, 208, 122, 34, .85], [120, 284, 160, 26, .95], [250, 208, 92, 32, .85], [540, 222, 56, 54]];
+// BMW F10 каркасом, сверху слева: линии в метрах и камера в design/f10.js
+const F = require('./f10.js'), at = F.view();
+const d = p => 'M' + p.map(q => at(q).map(v => v.toFixed(1)).join(' ')).join('L');
+const line = (p, w, o, c = '#C9D3D6') => `<path d="${d(p)}" stroke="${c}" stroke-width="${w}" opacity="${o}"/>`;
+const LOOK = { nose: [2.4, 1, '#EAF6FF'], bars: [1.3, .8], body: [1.7, .92], soft: [1.2, .45], light: [1.6, 1, '#EAF6FF'], tail: [1.8, 1, '#FF5A4E'] };
+const wheels = [[F.xs.front, 1], [F.xs.front, -1], [F.xs.rear, 1], [F.xs.rear, -1]];   // порядок как в core/tyres.hpp
+const disc = (x, z, r, n = 48) => F.arc(x, r, z, 0, 360, F.R, n);
+const hull = p => {   // контур шины: выпуклая оболочка двух её боковин
+  const q = p.map(at).sort((a, b) => a[0] - b[0] || a[1] - b[1]), turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const side = l => l.reduce((h, v) => { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], v) <= 0) h.pop(); h.push(v); return h; }, []);
+  return 'M' + [...side(q).slice(0, -1), ...side(q.reverse()).slice(0, -1)].map(v => v.map(n => n.toFixed(1)).join(' ')).join('L') + 'Z';
+};
+const tyre = ([x, s], look) => `<path d="${hull([...disc(x, s * F.SIDE, F.R), ...disc(x, s * F.IN, F.R)])}" ${look}/>`;
+const spokes = (x, z) => Array.from({ length: 10 }, (_, i) => { const t = (i * 36 + (i % 2 ? -9 : 9)) * Math.PI / 180, c = Math.cos(t), n = Math.sin(t); return [[x + .05 * c, F.R + .05 * n, z - .02], [x + F.RIM * c, F.R + F.RIM * n, z]]; });
+const wheel = ([x, s]) => { const z = s * F.SIDE, o = s > 0 ? 1 : .5;
+  return tyre([x, s], `fill="#0B0C0D" stroke="#C9D3D6" stroke-width="1.6" opacity="${s > 0 ? 1 : .6}"`) + (s > 0 ? line(disc(x, z, F.R), 1.2, .6) : '') + line(disc(x, z, F.RIM), 1.4, o) + spokes(x, z).map(p => line(p, 1.4, o * .85)).join(''); };
+// Что закрыто кузовом, рисуем бледно: дальний борт, корму (камера смотрит чуть спереди)
+const mid = (p, k) => p.reduce((s, q) => s + q[k], 0) / p.length;
+const hidden = (p, far) => (mid(p, 0) > 4.2 && mid(p, 1) < .9) || (far && mid(p, 1) < .92 && (p.every(q => Math.abs(q[2]) > .76) || (mid(p, 0) > .6 && mid(p, 1) < .6)));
+const body = F.half.map(([k, p]) => { const [w, o, c] = LOOK[k], own = k === 'light' || k === 'tail', f = F.mirror(p);
+  return line(p, w, hidden(p, 0) && !own ? o * .35 : o, c) + line(f, w, hidden(f, 1) && !own ? o * .28 : o, c); }).join('');
+const beam = (p, w, h, c, o) => { const [x, y] = at(p); return `<ellipse cx="${x}" cy="${y}" rx="${w}" ry="${h}" fill="url(#${c})" opacity="${o}"/>`; };
+const calm = (x, y, w, h, o = .8) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#000" opacity="${o}" filter="url(#soft)"/>`;   // приглушить линии под числом
+const car = `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+  ${beam([.0, .68, .62], 25, 11, 'lamp', .8)}${beam([.0, .68, -.62], 25, 11, 'lamp', .8)}${beam([4.86, .84, .66], 14, 11, 'stop', .7)}${beam([4.86, .84, -.66], 14, 11, 'stop', .7)}
+  ${wheel(wheels[1])}${wheel(wheels[3])}${F.cabin.map(p => line(p, 1.1, .34)).join('')}
+  ${line([[2.02, .42, 0], [3.813, .36, 0]], 2.2, .4)}${line([[3.813, .34, -.66], [3.813, .34, .66]], 2.2, .4)}
+  ${body}${wheel(wheels[0])}${wheel(wheels[2])}</g>${CALM.map(r => calm(...r)).join('')}`;
+// Двигатель и коробка: цвет задаёт температура, поэтому это маски
+const E = F.engine, round = (r, x) => Array.from({ length: 33 }, (_, i) => [x, .46 + r * Math.sin(i * Math.PI / 16), r * Math.cos(i * Math.PI / 16)]);
+const rect = y => F.loop([[E.from, y, -E.wide], [E.to, y, -E.wide], [E.to, y, E.wide], [E.from, y, E.wide]]);
+const white = (p, w) => `<path d="${d(p)}" fill="none" stroke="#fff" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
+const solid = p => `<path d="${hull(p)}" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>`;
+const engine = solid([...rect(E.low), ...rect(E.y)]) + white([[E.from, E.y, E.wide], [E.to, E.y, E.wide], [E.to, E.y, -E.wide]], 1.4) + E.bores.map(x => white(Array.from({ length: 25 }, (_, i) => [x + .042 * Math.cos(i * Math.PI / 12), E.y, .075 * Math.sin(i * Math.PI / 12)]), 1.6)).join('');
+const gearbox = `<path d="${hull(F.gearbox.flatMap(([x, r]) => round(r, x)))}" fill="#fff" fill-opacity=".22" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>` + white(round(F.gearbox[1][1], F.gearbox[1][0]).slice(0, 17), 1.2) + white(round(F.gearbox[2][1], F.gearbox[2][0]).slice(0, 17), 1.2);
 const Y = v => 420 - v / 130 * 316;   // шкала графика, как graphY в core/screen.hpp
 const BACK = [
   car + `<rect x="636" y="272" width="356" height="18" rx="9" fill="#2A2B2D"/>` + rule(636, 360, 356),
   [0, 40, 80, 120].map(v => `<path d="M126 ${Y(v)}H560" stroke="${v === 80 ? '#77746F' : '#2C2D2F'}" stroke-width="1.5" ${v === 80 ? 'stroke-dasharray="8 7"' : ''}/>`).join('') + bar(158, '#FFB23E') + bar(258, '#8E9AA6') + bar(358, '#6E6B67'),
   rule(410, 242, 582) + rule(410, 352, 582)
 ];
-const pill = (x, y, w, h, r, o) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${o}/>`, on = (w, f = 1) => `fill="#fff" fill-opacity="${f}" stroke="#fff" stroke-width="${w}"`;
+// Маски сняты с того же рисунка: окно x, y, ширина, высота. Те же x и y стоят в core/screen.hpp
+const PLACE = { wheel0: [144, 302, 100, 88], wheel1: [132, 168, 100, 84], wheel2: [452, 300, 100, 84], wheel3: [424, 168, 96, 86], engine: [142, 234, 104, 62], gearbox: [222, 234, 100, 62] };
+const cut = (n, s) => { const [x, y, w, h] = PLACE[n]; return [w, h, `<g transform="translate(${-x} ${-y})">${s}</g>`]; };
+const lit = (w, o) => tyre(w, `fill="#fff" fill-opacity="${o}" stroke="#fff" stroke-width="2"`) + `<g fill="none" stroke-linecap="round" opacity="${o * 2}">${line(disc(w[0], w[1] * F.SIDE, F.RIM), 1.6, 1, '#fff')}</g>`;
+const pill = (x, y, w, h, r, o) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${o}/>`;
 const MASKS = {   // белым по чёрному; место на экране задаёт core/screen.hpp
-  wheel: [82, 32, `<g transform="translate(40.8 16) scale(${CAR})">${pill(-44, -15, 88, 30, 8, on(2))}</g>`],
-  engine: [120, 36, `<g transform="translate(-34 18) scale(${CAR})">${pill(46, -15, 132, 30, 7, on(2.4, .22))}<g fill="none" stroke="#fff" stroke-width="2.2">${[0, 1, 2, 3, 4, 5].map(i => `<circle cx="${62 + i * 20}" cy="0" r="7"/>`).join('')}</g></g>`],
-  gearbox: [98, 40, `<path transform="translate(-145 20) scale(${CAR})" d="M178 -13L206 -17H232L284 -7V7L232 17H206L178 13Z" stroke-linejoin="round" ${on(2.2, .22)}/>`],
+  ...Object.fromEntries(wheels.map((w, i) => ['wheel' + i, cut('wheel' + i, lit(w, .42))])),
+  engine: cut('engine', engine), gearbox: cut('gearbox', gearbox),
   box: [298, 68, pill(4, 4, 290, 60, 8, 'fill="none" stroke="#fff" stroke-width="2"')]
 };
 // Значки в духе штатных "Состояние а/м": клетка 64 x 50, белая линия 2 точки, без заливки, тонкая тень
@@ -86,7 +102,8 @@ const ICONS = [
   for (const [i, s] of BACK.entries()) { await show(big, s, W, H); out.push([`bg${i}`, 1, W, H, pack(await pixels(big, W, H, K), W)]); }
   for (const [n, [w, h, s]] of Object.entries(MASKS)) {
     await show(small, s, w, h); const rgb = await pixels(small, w, h, 1), m = Buffer.from(Array.from({ length: w * h }, (_, i) => rgb[i * 3]));
-    for (const k of n === 'wheel' ? [0, 1, 2, 3] : ['']) out.push([n + k, 2, w, h, m]);
+    for (let i = 0; i < w * h; i++) if (m[i] && (i < w || i >= w * (h - 1) || i % w === 0 || i % w === w - 1)) throw Error(`маска ${n} не помещается в своё окно`);
+    out.push([n, 2, w, h, m]);
   }
   for (const [i, s] of ICONS.entries()) {
     const line = c => `<g transform="translate(${SHIFT[i]})" fill="none" stroke-linecap="butt" stroke-linejoin="round" ${c}>${s}</g>`;

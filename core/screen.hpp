@@ -66,7 +66,7 @@ inline uint32_t oilColor(const Value& v) { return !v.ok ? DIM : v.v < Warmup::kW
 
 inline void tyre(Scene& s, const Tyre& t, int state, int wheel) {
     // надпись x, y; y предупреждения; колесо на схеме
-    static const int at[kWheels][5] = {{102, 415, 442, 122, 340}, {102, 152, 123, 122, 172}, {427, 415, 442, 447, 340}, {427, 152, 123, 447, 172}};
+    static const int at[kWheels][5] = {{124, 418, 446, 144, 302}, {124, 140, 111, 132, 168}, {436, 418, 446, 452, 300}, {436, 140, 111, 424, 168}};
     const int* p = at[wheel];
     const uint32_t c = state == Tyres::kLow ? HOT : state == Tyres::kUneven ? WARM : INK;
     if (c != INK) {
@@ -91,16 +91,16 @@ inline void overview(const App& a, long long ms, Scene& s) {
     static const Tyres empty;
     const Tyres& w = a.t.alive(ms) ? a.tyres : empty;
     for (int i = 0; i < kWheels; ++i) tyre(s, w.w[i], w.state(i), i);
-    s.mask("engine", 106, 254, oc);
-    s.mask("gearbox", 217, 252, gc);
-    s.text("small", "масло", 168, 220, DIM);
-    s.text("scheme", Str(oil, 0, "°").s, 168, 250, oc);
-    s.text("scheme", Str(cool, 0, "°").s, 168, 314, INK);
-    s.text("small", "антифриз", 168, 336, DIM);
-    s.text("scheme", Str(atf, 0, "°").s, 283, 250, gc, 'c');
-    s.text("small", "АКПП", 283, 311, DIM, 'c');
-    s.text("batt", Str(bat, 0, "%").s, 560, 268, INK, 'c');
-    s.text("small", "АКБ", 560, 291, DIM, 'c');
+    s.mask("engine", 142, 234, oc);
+    s.mask("gearbox", 222, 234, gc);
+    s.text("scheme", Str(oil, 0, "°").s, 124, 238, oc);
+    s.text("small", "масло", 6, 238, DIM, 'a');
+    s.text("scheme", Str(cool, 0, "°").s, 124, 307, INK);
+    s.text("small", "антифриз", 6, 307, DIM, 'a');
+    s.text("scheme", Str(atf, 0, "°").s, 254, 238, gc);
+    s.text("small", "АКПП", 6, 238, DIM, 'a');
+    s.text("batt", Str(bat, 0, "%").s, 568, 248, INK, 'c');
+    s.text("small", "АКБ", 568, 270, DIM, 'c');
 
     const char* sub = "";
     char b[72];
