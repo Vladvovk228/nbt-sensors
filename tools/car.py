@@ -14,6 +14,7 @@
 """
 import argparse
 import hashlib
+import os
 import pathlib
 import re
 import struct
@@ -23,12 +24,14 @@ import threading
 import time
 import zipfile
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+PACKED = getattr(sys, "_MEIPASS", None)   # установщик одним файлом: ресурсы внутри него, результаты в папке пользователя
+ROOT = pathlib.Path(PACKED) if PACKED else pathlib.Path(__file__).resolve().parent.parent
+LOCAL = pathlib.Path(os.environ.get("LOCALAPPDATA", ROOT), "nbt-sensors") if PACKED else ROOT / "local"
 sys.path.insert(0, str(ROOT / "tools"))
 from elf import symbols
 
 ID = 223
-FOLDER = ROOT / "local" / "car"
+FOLDER = LOCAL / "car"
 RW = "/var/opt/hmi/data/rw"
 FONT = "/opt/hmi/data/ro/common/font/Frutiger.ttf"
 LOADER = "/usr/lib/ldqnx.so.2"
@@ -56,7 +59,7 @@ class Car:
 
     def __init__(self, command, root=""):
         self.root, self.n = root, 0
-        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.p = command if hasattr(command, "stdin") else subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)   # или готовая связь: remote.py
 
     def run(self, command):
         self.n += 1

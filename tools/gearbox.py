@@ -109,6 +109,30 @@ def config(good, ip):
     return None
 
 
+# Коробки, для которых формула проверена на машине: тип (ответ на F150) и номер, место, байты, множитель * 100, сдвиг
+KNOWN = {"0f14b0": (0xDA12, 0, 2, 100, -48)}
+
+
+def known(ip=None, port=PORT):
+    """(строка gearbox.cfg, пояснение) для уже известной коробки. Два запроса «прочитать»."""
+    ip = ip or search_gateway()
+    link = Gateway(ip, port)
+    try:
+        kind = (link.read(EGS, 0xF150) or b"").hex()
+        if kind not in KNOWN:
+            return None, "будет -- (коробка типа %s ещё не изучена)" % (kind or "?")
+        did, at, size, hundredths, add = KNOWN[kind]
+        body = link.read(EGS, did) or b""
+        if len(body) < at + size:
+            return None, "будет -- (коробка не ответила на вопрос о температуре)"
+        c = int.from_bytes(body[at:at + size], "big") * hundredths / 100 + add
+        if not -50 <= c <= 200:
+            return None, "будет -- (коробка ответила %g градусов)" % c
+        return "%s %d %x %d %d %d %d\n" % (ip, PORT, did, at, size, hundredths, add), "да, сейчас %g°" % c
+    finally:
+        link.close()
+
+
 class Gateway:
     """Шлюз машины, порт 6801. Умеет одно: прочитать значение."""
 

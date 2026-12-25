@@ -25,6 +25,7 @@ OPTIONAL = ("tyres.cfg", "gearbox.cfg")              # нет в новой ве
 MARKS = ("incomplete", "proven", "tries", "version")
 LOADER = {"libNbtSensors.so": 0o755, "NbtSensors.manifest": 0o644}   # манифест последним: без него iDrive плагина не видит
 ask = input
+STATUS = "py -3 tools\\car.py status"
 
 
 class Problem(Exception):
@@ -141,7 +142,7 @@ def describe(s):
     if s["running"]:
         lines.append("С последнего включения работает: " + now.get(s["running"], s["running"]))
     if s["disabled"]:
-        lines.append("Плагин выключен (команда on включит)")
+        lines.append("Плагин выключен, файлы на месте")
     if s["best"]:
         lines.append("Рекорды 0-100 и 100-200: " + s["best"])
     return lines
@@ -225,6 +226,19 @@ def local(name):
     return f.read_bytes() if f.is_file() else None
 
 
+def gearbox_setting(link, s):
+    """(строка настройки или None, пояснение). Коробку спрашивает сам ноутбук через шлюз, только чтение."""
+    import gearbox
+    f = car.LOCAL / "gearbox.cfg"
+    if f.is_file():
+        return f.read_text(), "да, настройка из gearbox.py"
+    try:
+        return gearbox.known()
+    except (OSError, SystemExit) as error:
+        old = link.run("cat %s%s/slot-%s/gearbox.cfg 2>/dev/null" % (link.root, RT, s["selected"])).decode("ascii", "replace")
+        return (old, "да, настройка прежней версии") if old.strip() else (None, "будет -- (%s)" % str(error).split(":")[0])
+
+
 def command(what, ip, port, dry):
     link = connect(ip, port, car.LOOP)
     writing = False
@@ -232,12 +246,12 @@ def command(what, ip, port, dry):
         if what == "install":
             if not report(fetch(link)):
                 raise SystemExit("Плагин к этой прошивке не подходит, ставить нельзя. В машине ничего не изменено.")
-            gearbox = ROOT / "local/gearbox.cfg"
-            p = package(car.readable(local("HmiMain3D")), local("Frutiger.ttf"), gearbox.read_text() if gearbox.is_file() else None)
             s = look(link)
+            setting, note = gearbox_setting(link, s)
+            p = package(car.readable(local("HmiMain3D")), local("Frutiger.ttf"), setting)
             print("\nСейчас в машине:\n  " + "\n  ".join(describe(s)))
             print("\nБудет сделано:\n  версия %s, %d файлов, %d КБ, в слот %s: %s/slot-%s" % (p["version"], len(p["slot"]), sum(len(b) for b, _ in p["slot"].values()) // 1024, target(s), RT, target(s)))
-            print("  загрузчик в %s\n  шины: %s, коробка: %s" % (PLUGIN, "да" if "tyres.cfg" in p["slot"] else "будет --", "да" if "gearbox.cfg" in p["slot"] else "будет --, сначала gearbox.py read"))
+            print("  загрузчик в %s\n  шины: %s, коробка: %s" % (PLUGIN, "да" if "tyres.cfg" in p["slot"] else "будет --", note))
             print("  прошивка, кодировки, CarPlay и файлы BMW не меняются")
             if dry:
                 print("\nЭто был только просмотр, в машине ничего не изменено.")
@@ -247,7 +261,7 @@ def command(what, ip, port, dry):
                 return
             writing = True
             install(link, p, print)
-            print("\nГотово. Плагин появится после перезапуска NBT, машина при этом стоит.\nЧерез три минуты после перезапуска:  py -3 tools\\car.py status")
+            print("\nГотово. Плагин появится после перезапуска NBT, машина при этом стоит.\nПерезапустить: держать кнопку громкости около 30 секунд. Через три минуты после этого:  %s" % STATUS)
         elif what == "uninstall":
             print("Сейчас в машине:\n  " + "\n  ".join(describe(look(link))))
             if ask("\nБудут удалены обе версии, настройки и рекорды. Напишите УДАЛИТЬ или просто Enter для отмены: ").strip().casefold() not in ("удалить", "uninstall"):
@@ -274,8 +288,8 @@ def command(what, ip, port, dry):
             settle(link, print, None)
             print("Плагин %s со следующего перезапуска NBT." % ("включится" if what == "on" else "выключится"))
     except (Problem, ValueError) as error:
-        raise SystemExit("Не получилось: %s.%s" % (error, "" if not writing else " Незаконченная версия помечена и не запустится. Повторите эту же команду.")) from None
+        raise SystemExit("Не получилось: %s.%s" % (error, "" if not writing else " Незаконченная версия помечена и не запустится. Повторите то же самое.")) from None
     except KeyboardInterrupt:
-        raise SystemExit("\nОстановлено." + (" Незаконченная версия помечена и не запустится. Повторите эту же команду." if writing else " В машине ничего не изменено.")) from None
+        raise SystemExit("\nОстановлено." + (" Незаконченная версия помечена и не запустится. Повторите то же самое." if writing else " В машине ничего не изменено.")) from None
     finally:
         link.close()

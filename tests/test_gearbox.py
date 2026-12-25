@@ -54,7 +54,7 @@ assert g.config([flag, real], "169.254.1.2") == "169.254.1.2 6801 da12 0 2 100 -
 assert g.config([{**real, "kind": "unsigned char", "mul": 0.5, "at": 2}], "1.2.3.4") == "1.2.3.4 6801 da12 2 1 50 -48\n"
 assert g.config([flag], "1.2.3.4") is None and g.config([{**real, "low": True}], "1.2.3.4") is None and g.config([{**real, "kind": "float"}], "1.2.3.4") is None
 
-asked = []
+asked, KNOWS = [], {}
 
 
 def gateway(server):
@@ -72,7 +72,9 @@ def gateway(server):
             continue
         asked.append(body)
         frame(2, body)
-        if body[2:] == b"\x22\x41\x01":
+        if body[2:] in KNOWS:
+            frame(1, b"\x18\xf4\x62" + body[3:] + KNOWS[body[2:]])
+        elif body[2:] == b"\x22\x41\x01":
             frame(1, b"\x18\xf4\x7f\x22\x78")
             frame(1, b"\x18\xf4\x62\x41\x01\x87")
         else:
@@ -85,4 +87,14 @@ link = g.Gateway("127.0.0.1", server.getsockname()[1])
 assert link.read(0x18, 0x4101) == b"\x87" and link.read(0x18, 0x4103) is None
 assert asked == [b"\xf4\x18\x22\x41\x01", b"\xf4\x18\x22\x41\x03"]      # чтение и ничего кроме чтения
 link.close()
+
+# знакомая коробка: установщик обходится без файлов BMW
+def ask_known(**answers):
+    KNOWS.clear(); KNOWS.update({bytes.fromhex("22" + k[1:]): bytes.fromhex(v) for k, v in answers.items()})
+    threading.Thread(target=gateway, args=(server,), daemon=True).start()
+    return g.known("127.0.0.1", server.getsockname()[1])
+assert ask_known(_f150="0f14b0", _da12="0060") == ("127.0.0.1 6801 da12 0 2 100 -48\n", "да, сейчас 48°")
+for answers in ({"_f150": "0f9999", "_da12": "0060"}, {"_f150": "0f14b0"}, {"_f150": "0f14b0", "_da12": "ffff"}, {}):
+    line, why = ask_known(**answers)
+    assert line is None and "--" in why
 print("gearbox: all passed")

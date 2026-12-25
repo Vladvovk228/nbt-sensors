@@ -216,6 +216,24 @@ with tempfile.TemporaryDirectory() as t:
         assert {n: b for n, b in everything(root).items() if "nbt-sensors-probe" not in n} == before
     ins.PATIENCE = 20
 
+# коробка: сама ответила; молчит, но настройка есть в прежней версии; ничего нет
+import gearbox
+with tempfile.TemporaryDirectory() as t:
+    root = machine(t)
+    car.LOCAL = root / "nowhere"
+    k = link(root)
+    gearbox.known = lambda: ("1.2.3.4 cfg\n", "да")
+    assert ins.gearbox_setting(k, ins.look(k)) == ("1.2.3.4 cfg\n", "да")
+    def silent():
+        raise SystemExit("Шлюз машины не нашёлся: проверьте")
+    gearbox.known = silent
+    assert ins.gearbox_setting(k, ins.look(k)) == (None, "будет -- (Шлюз машины не нашёлся)")
+    k.close()
+    install(root, v1)
+    k = link(root)
+    assert ins.gearbox_setting(k, ins.look(k))[0] == "cfg v1"
+    k.close()
+
 # команды целиком: без проверки и без слова владельца ничего не пишется
 said, answers, state = [], [], {"ok": True}
 with tempfile.TemporaryDirectory() as t:
@@ -225,6 +243,7 @@ with tempfile.TemporaryDirectory() as t:
     ins.fetch = lambda k: "text"
     ins.report = lambda text: state["ok"]
     ins.package = lambda *_: v1
+    ins.gearbox_setting = lambda *_: (None, "--")
     ins.PAUSE = 0
     ins.ask = lambda text: (said.append(text), answers.pop(0))[1]
     ins.print = lambda *a, **_: said.append(" ".join(map(str, a)))
