@@ -7,21 +7,27 @@ const DEFS = '<defs><linearGradient id="ru"><stop offset="0" stop-color="#C6D0D8
 const rule = (x, y, w) => `<rect x="${x}" y="${y - .75}" width="${w}" height="1.8" fill="url(#ru)"/>`;
 const bar = (y, c) => `<rect x="596" y="${y - 27}" width="7" height="60" rx="3.5" fill="${c}"/>`;
 
-// Седан сверху, перед слева: левый борт внизу. 640 x 240 в масштабе CAR, ось симметрии y = 0
+// BMW F10 сверху, перед слева: левый борт внизу. 640 x 240 в масштабе CAR, ось симметрии y = 0, 1 точка = 7.65 мм.
+// По размерам F10: база 2968, передний свес 832, ширина 1860 мм; четыре двери, стойки, ноздри, фары с кольцами
 const half = `
-  <path d="M3 0C3 44 7 70 24 90C42 108 78 113 118 114C190 115 220 117 300 118H470C548 118 596 112 620 92C634 76 638 44 638 0"/>
-  <path d="M206 0C206 42 212 76 238 99M292 0C292 34 295 60 303 77M238 99L303 77M303 77C350 82 410 82 452 77C458 52 459 26 459 0M452 77L522 83C530 58 532 28 532 0"/>
-  <path d="M250 105L306 89C350 93 400 93 444 90L438 106C380 109 320 109 250 105ZM376 92V108" stroke-width="1.6" opacity=".75"/>
-  <path d="M30 58C90 74 150 82 214 86M10 14V40H22V14Z" stroke-width="1.6" opacity=".75"/>
-  <path d="M12 56C22 78 40 94 66 100C60 84 44 66 24 54Z" stroke-width="1.8"/>
-  <path d="M630 48C626 74 612 92 590 100C592 82 602 64 618 46Z" stroke-width="1.8"/>
-  <path d="M258 112C254 124 256 134 266 139L282 137C282 126 278 118 272 113"/>
-  <path d="M320 26H352C362 26 366 32 366 40V54C366 62 362 66 352 66H320C312 66 310 60 310 46C310 32 312 26 320 26ZM366 28C376 30 378 64 366 66" stroke-width="1.5" opacity=".5"/>
-  <path d="M420 8V68H440C450 68 452 60 452 40V8" stroke-width="1.5" opacity=".5"/>`;
+  <path d="M2 0C2 28 4 49 9 65C16 86 33 100 62 107C88 113 110 114 140 114C190 115 220 115 260 115H440C490 116 540 117 574 111C607 105 627 92 634 70C638 52 639 24 639 0"/>
+  <path d="M196 0C197 36 204 66 221 92M284 0C284 30 287 52 295 71M221 92L295 71M295 71C340 77 412 78 463 72C468 50 470 28 470 0M463 72L535 82C543 58 547 30 547 0"/>
+  <path d="M238 97L300 80C350 85 410 86 462 81L508 89C494 95 478 98 462 99C400 102 320 102 238 97Z" stroke-width="1.8"/>
+  <path d="M350 84V101M357 84V101M455 82L461 99" stroke-width="1.8"/>
+  <path d="M233 114C227 108 228 102 238 97M354 115V101M455 116C474 113 480 106 474 98" stroke-width="1.8"/>
+  <path d="M318 108H341M424 108H447" stroke-width="3"/>
+  <path d="M243 114C238 123 240 133 249 137L265 134C266 126 261 118 255 114"/>
+  <path d="M3 3C2 15 4 27 8 33C13 37 20 35 21 28C22 19 22 10 21 3Z" stroke-width="2"/>
+  <path d="M7 45C11 66 28 88 63 101C62 86 46 66 21 44Z" stroke-width="1.8"/>
+  <circle cx="27" cy="66" r="5.5" stroke-width="1.6"/><circle cx="43" cy="83" r="5.5" stroke-width="1.6"/>
+  <path d="M25 42C44 58 66 72 92 79C130 87 175 91 214 92M27 25C52 28 76 32 97 37" stroke-width="1.6" opacity=".7"/>
+  <path d="M636 52C632 80 616 98 585 108L581 99C602 91 613 75 616 54Z" stroke-width="1.8"/>
+  <path d="M540 82C566 82 596 76 610 58M618 48C620 32 621 16 621 0" stroke-width="1.6" opacity=".75"/>
+  <path d="M306 0V37C306 44 310 48 317 48H366C373 48 377 44 377 37V0" stroke-width="1.5" opacity=".55"/>`;
 const wheel = (x, y) => `<rect x="${x - 44}" y="${y - 15}" width="88" height="30" rx="8" fill="#17181A" stroke="#C9C6C0" stroke-width="2"/>`;
 const car = `<g transform="translate(72 272) scale(${CAR})" fill="none" stroke-linejoin="round" stroke-linecap="round">
-  ${wheel(108, 100)}${wheel(108, -100)}${wheel(495, 100)}${wheel(495, -100)}
   <g stroke="#8C8A86" stroke-width="2.4">${half}<g transform="scale(1 -1)">${half}</g></g>
+  ${wheel(108, 100)}${wheel(108, -100)}${wheel(495, 100)}${wheel(495, -100)}
   <g stroke="#6B6966" stroke-width="3"><path d="M284 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="#000"/></g></g>
   <rect x="528" y="242" width="64" height="58" rx="6" fill="#000" stroke="#8C8A86" stroke-width="2"/>`;
 const Y = v => 420 - v / 130 * 316;   // шкала графика, как graphY в core/screen.hpp
