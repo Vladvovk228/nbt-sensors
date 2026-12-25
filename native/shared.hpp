@@ -18,10 +18,11 @@ namespace nbts {
 
 // Свойства CDS; номер в Sample
 inline const char* propertyName(int i) {
-    static const char* const n[] = {"driving.speedActual", "driving.gear", "engine.temperature", "sensors.temperatureExterior", "sensors.fuel", "sensors.battery"};
+    static const char* const n[] = {"driving.speedActual", "driving.gear", "engine.temperature", "sensors.temperatureExterior", "sensors.fuel", "sensors.battery",
+                                    "sensors.temperatureInterior"};
     return i >= 0 && i < (int)(sizeof n / sizeof *n) ? n[i] : 0;
 }
-enum { kProperties = 6, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425332 };
+enum { kProperties = 7, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425333 };
 
 struct Sample { long long ms; int property; char json[160]; };
 

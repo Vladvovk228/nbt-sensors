@@ -5,6 +5,7 @@
 #include "../core/gearbox.hpp"
 #include "../core/records.hpp"
 #include "../core/app.hpp"
+#include "../native/shared.hpp"
 #include "check.hpp"
 using namespace nbts;
 static bool near(double a, double b, double e) { return fabs(a - b) <= e; }
@@ -180,6 +181,17 @@ int main() {
         a.feed("engine.temperature", "{\"temperature\":{\"engine\":80,\"oil\":81}}", 0);
         a.gearbox(true, 48); CHECK(a.t.get(kAtf, 100).v == 48 && !a.t.get(kOil, 60000).ok);
         a.gearbox(false, 0); CHECK(!a.t.get(kAtf, 100).ok);
+    }
+    {   // салон; крайние значения датчика означают "нет данных"
+        App a;
+        a.feed("sensors.temperatureInterior", "{\"temperatureInterior\":22.5}", 0);
+        CHECK(a.t.get(kInside, 100).ok && a.t.get(kInside, 100).v == 22.5 && !a.t.get(kOutside, 100).ok);
+        a.feed("sensors.temperatureInterior", "{\"temperatureInterior\":87.5}", 200); CHECK(!a.t.get(kInside, 300).ok);
+        a.feed("sensors.temperatureInterior", "{\"temperatureInterior\":-18.0}", 400); CHECK(a.t.get(kInside, 500).v == -18);
+        a.feed("sensors.temperatureInterior", "{\"temperatureInterior\":-40.0}", 600); CHECK(!a.t.get(kInside, 700).ok);
+        bool asked = false;
+        for (int i = 0; i < kProperties; ++i) asked = asked || !strcmp(propertyName(i), "sensors.temperatureInterior");
+        CHECK(asked && !propertyName(kProperties));
     }
     {   // рекорды переживают выключение
         App a, b;

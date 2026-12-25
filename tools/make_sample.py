@@ -36,6 +36,7 @@ while t < 900:
     tyre = min(14, t / 45)
     put("sensors.fuel", {"fuel": {"range": 540, "reserve": 0, "tanklevel": 48}})
     put("sensors.temperatureExterior", {"temperatureExterior": 6.5})
+    put("sensors.temperatureInterior", {"temperatureInterior": round(2 * (22 - 15 * 2.718 ** (-t / 200))) / 2})
     put("engine.temperature", {"temperature": {"engine": round(coolant), "oil": round(oil)}})
     put("sensors.battery", {"battery": 255 if t < 10 else 87})
     put("driving.gear", {"gear": 3 if t < 38 else 5})

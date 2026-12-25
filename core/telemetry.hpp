@@ -9,7 +9,7 @@
 namespace nbts {
 
 enum Id {
-    kSpeed, kGear, kCoolant, kOil, kAtf, kOutside, kRange, kFuel, kBattery,
+    kSpeed, kGear, kCoolant, kOil, kAtf, kOutside, kInside, kRange, kFuel, kBattery,
     kAccelLong,     // продольное ускорение, g, расчёт по скорости
     kIdCount
 };
@@ -107,6 +107,7 @@ public:
             return true;
         }
         if (!strcmp(name, "sensors.temperatureExterior")) { put(kOutside, json, "temperatureExterior", -50, 70); return true; }
+        if (!strcmp(name, "sensors.temperatureInterior")) { put(kInside, json, "temperatureInterior", -39.5, 80); return true; }   // края шкалы: нет данных
         if (!strcmp(name, "sensors.fuel")) {
             put(kRange, json, "range", 0, 3000);
             put(kFuel, json, "tanklevel", 0, 150);
