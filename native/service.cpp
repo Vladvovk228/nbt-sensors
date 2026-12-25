@@ -18,7 +18,7 @@ using namespace nbts;
 
 namespace {
 
-enum { kDrawEveryMs = 500, kQuietSec = 60, kDemoSpeed = 4 };
+enum { kDrawEveryMs = 500, kGraphEveryMs = 10000, kQuietSec = 60, kDemoSpeed = 4 };
 
 class Demo {   // запись вместо машины: файл кладёт tools/emulator.py, в машине его нет
 public:
@@ -154,7 +154,7 @@ int serve(Shared& m) {
             gearbox.poll(now, m.visible && m.page != 2 && m.heard && now / 1000 - (long long)m.heard < kQuietSec, app, log);
         }
         const uint32_t want = m.view;
-        if (!m.visible || m.ready || (want == view && now - drawn < kDrawEveryMs)) continue;
+        if (!m.visible || m.ready || (want == view && now - drawn < (m.page == 1 ? kGraphEveryMs : kDrawEveryMs))) continue;   // 1: температуры, они меняются медленно
         const int page = m.page < kPages ? (int)m.page : 0;
         buildScene(app, ms, page, scene);
         if (want == view && scene.same(shown)) continue;

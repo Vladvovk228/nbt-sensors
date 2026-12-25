@@ -156,10 +156,15 @@ static void life() {
     press(22); run(800); const std::string temps = last("p-temps.png");
     press(23); run(800); const std::string sprint = last("p-sprint.png");
     CHECK(temps != sprint && frames() == quiet + 2);
+    press(22); run(800);                                      // температуры меняются медленно: не чаще раза в 10 секунд
+    const size_t graph = frames();
+    for (int i = 0; i < 6; ++i) { send("engine.temperature", i & 1 ? "{\"temperature\":{\"engine\":88,\"oil\":91}}" : "{\"temperature\":{\"engine\":87,\"oil\":92}}"); run(500); }
+    CHECK(frames() == graph);
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(300);
     press(21); run(800);
     for (int i = 0; i < 500; ++i) send("engine.temperature", i & 1 ? "{\"temperature\":{\"engine\":88,\"oil\":94}}" : "мусор вместо JSON и очень длинная строка, которая не помещается в отведённое место, потому что её длина больше, чем плагин готов хранить для одного значения, и это не должно ничего сломать");
     run(1200);
-    CHECK(frames() > quiet + 3 && frames() <= quiet + 5);   // 500 сообщений не дают потока кадров; пик масла может прийти следующим кадром
+    CHECK(frames() > graph + 1 && frames() <= graph + 3);   // 500 сообщений не дают потока кадров; пик масла может прийти следующим кадром
     setFocus(false); run(300);
     const size_t hidden = frames();
     send("engine.temperature", "{\"temperature\":{\"engine\":70,\"oil\":71}}"); run(1500);
