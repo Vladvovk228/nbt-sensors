@@ -8,6 +8,7 @@ CarPlay и файлы BMW не трогаются, процессы не ост�
 import hashlib
 import re
 import struct
+import threading
 import time
 import zipfile
 
@@ -24,6 +25,11 @@ SLOT = {"libNbtSensorsMain.so": 0o755, "nbt_sensors": 0o755, "NbtSensors.xml": 0
 OPTIONAL = ("tyres.cfg", "gearbox.cfg")              # нет в новой версии: убираем и из слота
 MARKS = ("incomplete", "proven", "tries", "version")
 LOADER = {"libNbtSensors.so": 0o755, "NbtSensors.manifest": 0o644}   # манифест последним: без него iDrive плагина не видит
+# что плагин просит у iDrive (native/shared.hpp)
+DATA = {"driving.speedActual": "скорость", "driving.gear": "передача", "engine.temperature": "масло и антифриз", "sensors.temperatureExterior": "температура на улице",
+        "sensors.fuel": "запас хода", "sensors.battery": "заряд АКБ", "sensors.temperatureInterior": "температура салона", "engine.RPMSpeed": "обороты"}
+STEP = 10                          # секунд между попытками, пока ждём перезапуска
+cancel = threading.Event()         # перестать ждать
 ask = input
 unfinished = ""   # что сказать, если прервут прямо сейчас
 HALF = "Незаконченная версия помечена и не запустится. Повторите установку."
@@ -119,7 +125,78 @@ def look(link):
         slots[s] = {"there": there(d + "/libNbtSensorsMain.so"), "incomplete": there(d + "/incomplete"), "proven": there(d + "/proven"),
                     "tries": text(d + "/tries") or "0", "version": text(d + "/version") or "?"}
     return {"installed": there(PLUGIN + "/NbtSensors.manifest"), "disabled": there(RT + "/disabled"), "selected": "b" if text(RT + "/slot")[:1] == "b" else "a",
-            "running": info.get("running"), "slots": slots, "best": text(RT + "/best")}
+            "running": info.get("running"), "started": info.get("selected"), "carplay": there(car.RW + "/Plugins/NbtAndroidAuto/NbtAndroidAuto.manifest"), "slots": slots, "best": text(RT + "/best")}
+
+
+def check_up(s, plugin, service, processes, memory):
+    """Самопроверка: [(True работает, False сломано, None судить рано; пояснение)]. Входные данные: look, два журнала, pidin."""
+    if not s["installed"]:
+        return []
+    out = []
+    add = lambda ok, text: out.append((ok, text))
+    if s["running"] in ("disabled", "none", "unsafe", "restarts"):
+        add(False, {"disabled": "плагин выключен флешкой или кнопкой «Выключить»", "none": "загрузчик отказался: обе версии непригодны",
+                    "unsafe": "загрузчик отказался: не смог надёжно записать счётчик запусков", "restarts": "загрузчик отказался: iDrive несколько раз перезапускался подряд"}[s["running"]])
+        return out
+    if not s["running"] or s["started"] != s["selected"]:
+        add(None, "NBT после установки ещё не перезапускали: до перезапуска проверять нечего")
+        return out
+    x = s["slots"][s["running"]]
+    if s["running"] != s["selected"]:
+        add(False, "работает запасная версия (слот %s): новая не доработала до отметки" % s["running"])
+    else:
+        add(True, "загрузчик запустил версию %s, слот %s" % (x["version"], s["running"]))
+    marked = x["proven"] and x["tries"] == "0"
+    add(True if marked else None, "проработала две минуты без сбоя" if marked else "отметки «работает» ещё нет: она ставится через две минуты после запуска")
+    alive, broken = "nbt_sensors" in processes, [w for w in ("drawing program ended", "cannot start", "giving up", "hangs") if w in plugin]
+    broken += [w for w in ("missing", "damaged", "does not fit") if w in service]
+    add(alive and not broken, "программа рисования работает" if alive and not broken else "программа рисования: " + ("были сбои (%s)" % ", ".join(broken) if broken else "не запущена"))
+    got = [n for n in DATA if "car data: " + n in plugin]
+    lost = [n for n in DATA if n not in got]
+    add(True if not lost else None, "данные машины: пришли все %d" % len(DATA) if not lost else "данные машины: пришло %d из %d, пока нет: %s" % (len(got), len(DATA), ", ".join(DATA[n] for n in lost)))
+    raw = re.findall(r"tyres, raw: ([\d ]+) / ([\d ]+)", service)
+    if "tyres: cannot read" in service or "tyres: not what" in service or "tyres: this iDrive" in service:
+        add(False, "шины: память iDrive не читается, на экране будет --")
+    else:
+        moving = bool(raw) and any(int(n) < 65534 for n in " ".join(raw[-1]).split()[:8])
+        add(True if moving else None, "шины: данные есть" if moving else "шины: датчики начнут передавать на ходу")
+    if "gearbox: first answer" in service:
+        add(True, "коробка отвечает")
+    else:
+        add(None, "коробка не ответила" if "gearbox: no answer" in service else "коробка: спросим, когда двигатель работает и открыта страница «Датчики»")
+    page = "frame, KB" in service
+    add(True if page else None, "страница открывалась и рисуется" if page else "страницу «Датчики» ещё не открывали")
+    m = re.search(r"FreeMem:(\d+)", memory)
+    if m:
+        add(int(m[1]) >= 100, "свободная память NBT: %s МБ" % m[1])
+    if s["carplay"]:
+        add(True, "файлы CarPlay на месте")
+    return out
+
+
+def wait_restart(dial, say=print, limit=900):
+    """Ждёт, пока NBT перезапустят и версия получит отметку. dial: новая связь. False: не дождались или попросили не ждать."""
+    end, seen = time.monotonic() + limit, None
+    while time.monotonic() < end and not cancel.wait(STEP):
+        try:
+            link = dial()
+        except SystemExit:
+            continue                      # перезапускается
+        try:
+            s = look(link)
+        except ValueError:
+            continue
+        finally:
+            link.close()
+        if not s["running"] or s["started"] != s["selected"]:
+            continue                      # ещё не перезапускали
+        if seen is None:
+            seen = time.monotonic()
+            say("Дождался: NBT перезапущен. Ещё две минуты, чтобы версия показала себя. Откройте пока страницу «Датчики».")
+        x = s["slots"].get(s["running"])
+        if x is None or (x["proven"] and x["tries"] == "0") or time.monotonic() - seen > 240:
+            return True
+    return False
 
 
 def target(s):
@@ -282,6 +359,7 @@ def command(what, ip, port, dry):
                 return
             install(link, p, print)
             print("\nГотово. Плагин появится после перезапуска NBT, машина при этом стоит.\nПерезапустить: держать кнопку громкости около 30 секунд. Через три минуты после этого:  %s" % STATUS)
+            return True
         elif what == "uninstall":
             print("Сейчас в машине:\n  " + "\n  ".join(describe(look(link))))
             if ask("\nБудут удалены обе версии, настройки и рекорды. Напишите УДАЛИТЬ или просто Enter для отмены: ").strip().casefold() not in ("удалить", "uninstall"):
@@ -290,14 +368,17 @@ def command(what, ip, port, dry):
             left = uninstall(link, print)
             print("Плагина в машине и не было." if left is None else "Удалено. Из меню пропадёт после перезапуска NBT." + ("\nНе наши файлы оставил: " + ", ".join(left) if left else ""))
         elif what == "status":
-            lines = describe(look(link))
-            text = link.run("pidin info 2>/dev/null; pidin -p nbt_sensors ar 2>/dev/null; cat %s%s.log %s%s-svc.log 2>/dev/null" % (link.root, RAM, link.root, RAM)).decode("utf-8", "replace")
-            memory = re.search(r"FreeMem:(\S+)", text)
-            if memory:
-                lines.append("Свободная память: " + memory[1])
+            s = look(link)
+            lines = describe(s)
+            memory, processes, plugin, service = (link.run(c + " 2>/dev/null").decode("utf-8", "replace") for c in (
+                "pidin info", "pidin -p nbt_sensors ar", "cat %s%s.log" % (link.root, RAM), "cat %s%s-svc.log" % (link.root, RAM)))
+            found = check_up(s, plugin, service, processes, memory)
+            if found:
+                lines += ["", *({True: "  да   ", False: "  НЕТ  ", None: "  --   "}[ok] + text for ok, text in found), "",
+                          "Есть неполадки: пришлите файл журналов." if any(ok is False for ok, _ in found) else "Всё работает." if all(ok for ok, _ in found) else "Ошибок нет. Строки с -- пока проверить нельзя."]
             print("\n".join(lines))
             car.FOLDER.mkdir(parents=True, exist_ok=True)
-            (car.FOLDER / "status.txt").write_text("\n".join(lines) + "\n\n" + text, encoding="utf-8")
+            (car.FOLDER / "status.txt").write_text("\n".join(lines) + "\n\n" + "\n".join((memory, processes, plugin, service)), encoding="utf-8")
             print("Журналы:", car.FOLDER / "status.txt")
         else:
             if not look(link)["installed"]:

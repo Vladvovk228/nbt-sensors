@@ -1,5 +1,6 @@
 """Установщик на папке, похожей на машину: ставит, обновляет, удаляет, переживает обрыв в любом месте. python3 tests/test_installer.py"""
 import concurrent.futures
+import itertools
 import os
 import pathlib
 import shutil
@@ -291,6 +292,57 @@ with tempfile.TemporaryDirectory() as t:
     k = link(root)
     assert ins.gearbox_setting(k, ins.look(k))[0] == "cfg v1"
     k.close()
+
+# самопроверка после перезапуска: что работает, что нет, что ещё рано
+def check_up(plugin="", service="", processes="  77 nbt_sensors /dev/shmem/nbt-sensors", memory="CPU:X86 FreeMem:400Mb/1024Mb", **changes):
+    s = {"installed": True, "disabled": False, "selected": "a", "started": "a", "running": "a", "best": "", "carplay": True,
+         "slots": {"a": {"there": True, "incomplete": False, "proven": True, "tries": "0", "version": "v1"}, "b": {"there": False, "incomplete": False, "proven": False, "tries": "0", "version": "?"}}}
+    s.update(changes)
+    return ins.check_up(s, plugin, service, processes, memory)
+words = lambda lines, mark: " | ".join(t for ok, t in lines if ok is mark)
+assert '", "'.join(ins.DATA) == " ".join((car.ROOT / "native/shared.hpp").read_text().split('n[] = {"')[1].split('"}')[0].split()), "список данных разошёлся с native/shared.hpp"
+names = "".join("NBT_SENSORS 5 car data: %s 0\n" % n for n in ins.DATA)
+fine = check_up(plugin="NBT_SENSORS 1 create 0\n" + names, service="NBT_SENSORS 1 drawing program started, demo 0\nNBT_SENSORS 2 tyres, raw: 60 61 62 63 / 24 25 26 27 0\nNBT_SENSORS 3 gearbox: first answer, C 48\nNBT_SENSORS 3 frame, KB 98\n")
+assert not words(fine, False) and not words(fine, None) and len(fine) >= 8, fine
+young = check_up(slots={**{"a": {"there": True, "incomplete": False, "proven": False, "tries": "1", "version": "v1"}, "b": {"there": False, "incomplete": False, "proven": False, "tries": "0", "version": "?"}}})
+assert not words(young, False) and "две минуты" in words(young, None)                       # рано судить: не ошибка
+assert "перезапуск" in words(check_up(running=None, started=None), None) and "перезапуск" in words(check_up(selected="b"), None)
+assert "запасная" in words(check_up(running="b"), False)
+for state, word in (("none", "непригодны"), ("unsafe", "счётчик"), ("restarts", "перезапускался"), ("disabled", "выключен")):
+    assert word in words(check_up(running=state), False), state
+assert "программа рисования" in words(check_up(processes="     pid Arguments"), False)
+assert "программа рисования" in words(check_up(plugin="NBT_SENSORS 9 drawing program ended, status 11\n"), False)
+assert "нет: температура салона" in words(check_up(plugin=names.replace("NBT_SENSORS 5 car data: sensors.temperatureInterior 0\n", "")), None)
+assert "шины" in words(check_up(service="NBT_SENSORS 2 tyres: not what was expected 0\n"), False)
+assert "шины" in words(check_up(service="NBT_SENSORS 2 tyres, raw: 65534 65534 65534 65534 / 65534 65534 65534 65534 0\n"), None)
+assert "коробка" in words(check_up(service="NBT_SENSORS 2 gearbox: no answer, failures 1\n"), None)
+assert "страниц" in words(check_up(), None) and "память" in words(check_up(memory="FreeMem:60Mb/1024Mb"), False)
+assert "CarPlay" not in words(check_up(carplay=False), False)
+assert not check_up(installed=False)                                                         # не установлен: проверять нечего
+
+# ожидание перезапуска: NBT пропадает и возвращается, отметка появляется позже
+with tempfile.TemporaryDirectory() as t:
+    root = machine(t)
+    install(root, v1)
+    steps = iter(["still old", "down", "down", "up", "up", "marked"] + ["marked"] * 9)
+    now = {"at": ""}
+    def dial(*_):
+        now["at"] = next(steps)
+        if now["at"] == "down":
+            raise SystemExit("не отвечает")
+        if now["at"] in ("up", "marked"):
+            (root / "fs/ram3/nbt-sensors-info").write_text("running=a\nselected=a\n")
+            (root / OURS[0] / "slot-a/tries").write_text("0" if now["at"] == "marked" else "1")
+            if now["at"] == "marked":
+                (root / OURS[0] / "slot-a/proven").write_text("yes")
+        return link(root)
+    out = []
+    ins.STEP = 0
+    assert ins.wait_restart(dial, say=lambda *a: out.append(" ".join(map(str, a))), limit=30) is True and now["at"] == "marked"
+    assert any("Дождался" in l for l in out)
+    steps = itertools.repeat("down")
+    assert ins.wait_restart(dial, say=out.append, limit=0.05) is False                        # не дождались: не вечно
+    ins.cancel.set(); assert ins.wait_restart(dial, say=out.append, limit=30) is False; ins.cancel.clear()
 
 # команды целиком: без проверки и без слова владельца ничего не пишется
 said, answers, state = [], [], {"ok": True}

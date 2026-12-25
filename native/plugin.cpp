@@ -55,6 +55,11 @@ bool onCds(void* object, const bmw::BasicString<unsigned short>& v) {
     size_t n = 0;
     for (; p && p[n] && n < sizeof s.json - 1; ++n) s.json[n] = p[n] < 0x80 ? (char)p[n] : '?';
     s.json[n] = 0;
+    if (!s.ms) {   // по этим строкам самопроверка видит, что машина отдаёт, а чего нет
+        char b[64];
+        snprintf(b, sizeof b, "car data: %s", propertyName(s.property));
+        log(b);
+    }
     s.ms = nowMs();
     const uint32_t second = (uint32_t)(s.ms / 1000);
     if (g_shared->heard && second - g_shared->heard >= NBTS_FORGET_SEC)

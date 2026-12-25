@@ -150,6 +150,9 @@ static void life() {
     send("driving.speedActual", "{\"speedActual\":0}");
     run(1500);
     CHECK(frames() >= 2 && last("p-data.png") != empty);
+    const std::string heard = text("nbt-sensors.log");         // для самопроверки: какие данные машина отдаёт, по строке на каждые
+    CHECK(heard.find("car data: engine.temperature") != std::string::npos && heard.find("car data: sensors.battery") != std::string::npos);
+    CHECK(heard.find("car data: engine.temperature") == heard.rfind("car data: engine.temperature") && heard.find("car data: sensors.fuel") == std::string::npos);
     const size_t quiet = frames();
     run(1500);
     CHECK(frames() == quiet);   // числа те же: iDrive не трогаем

@@ -16,6 +16,9 @@ QUESTION = {"install": ("Установить плагин в машину?", "�
             "uninstall": ("Удалить плагин из машины?", "Будут удалены обе версии, настройки и рекорды разгона.", "удалить")}
 
 
+WAIT = object()   # рабочий только ждёт перезапуска: кнопки снова доступны
+
+
 class Output:
     """Вместо консоли: всё, что печатает установщик, попадает в окно."""
 
@@ -31,7 +34,7 @@ class Output:
 
 class Window:
     def __init__(self, root):
-        self.root, self.jobs, self.busy = root, queue.Queue(), None
+        self.root, self.jobs, self.busy, self.next = root, queue.Queue(), None, None
         root.title("Датчики для BMW NBT")
         root.minsize(860, 560)
         root.protocol("WM_DELETE_WINDOW", self.leave)
@@ -84,16 +87,25 @@ class Window:
                 *lines, self.rest = (self.rest + job).split("\n")
                 for line in lines:
                     self.show(line)
+            elif job is WAIT:
+                self.busy = "wait"
+                self.enable()
             elif job is None:
                 self.busy = None
                 self.bar.stop()
-                for b in self.buttons:
-                    b.state(["!disabled"])
+                self.enable()
+                if self.next:
+                    what, self.next = self.next, None
+                    self.start(what)
             else:
                 title, body, word, done = job
                 done.answer = word if messagebox.askyesno(title, body, icon="warning", default="no") else ""
                 done.set()
         self.root.after(80, self.tick)
+
+    def enable(self):
+        for b in self.buttons:
+            b.state(["!disabled"])
 
     def ask(self, _):
         done = threading.Event()
@@ -102,6 +114,10 @@ class Window:
         return done.answer
 
     def start(self, what):
+        if self.busy == "wait":
+            self.next = what          # начнём, как только рабочий перестанет ждать
+            installer.cancel.set()
+            return
         if self.busy:
             return
         if not self.password.get():
@@ -111,6 +127,7 @@ class Window:
             messagebox.showinfo("Порт", "Порт это число: 22 или 31.")
             return
         self.busy = what
+        installer.cancel.clear()
         for b in self.buttons:
             b.state(["disabled"])
         self.bar.start(12)
@@ -122,7 +139,14 @@ class Window:
         installer.connect = lambda ip, port, shell: remote.connect(ip, port, password, shell)
         try:
             print("Подключаюсь к %s..." % ip)
-            installer.command("install" if what == "check" else what, ip, port, what == "check")
+            done = installer.command("install" if what == "check" else what, ip, port, what == "check")
+            if what == "install" and done:
+                self.jobs.put("Перезапустите NBT, я дождусь и проверю сам. Кабель не отключайте. Любая кнопка прекращает ожидание.\n")
+                self.jobs.put(WAIT)
+                if installer.wait_restart(lambda: remote.connect(ip, port, password)):
+                    installer.command("status", ip, port, False)
+                elif not installer.cancel.is_set():
+                    print("Не дождался. Когда NBT перезапустится, нажмите «Состояние».")
         except SystemExit as error:
             print(error)
         except Exception as error:      # окно должно остаться живым, а причина видна
