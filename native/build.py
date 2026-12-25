@@ -24,7 +24,7 @@ CXX = [*COMMON, "-std=gnu++11", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe
 LINK = ["-nostdlib", "-Wl,--hash-style=sysv", "-Wl,-z,norelro", "-Wl,-z,now", "-s"]
 SHARED = [*LINK, "-shared", "-fPIC", f"-Wl,--version-script={HERE / 'exports.map'}"]
 # Всё, что мы вправе просить у libc прошивки. Новое имя: сначала убедиться, что оно там есть.
-LIBC = set("""ClockTime _init_libc access close dlopen dlsym exit fclose fgets fopen fprintf fread free fseek ftell ftruncate getpid kill lseek
+LIBC = set("""ClockTime _init_libc access close dlopen dlsym exit fclose fgets fopen fprintf fread free fseek fsync ftell ftruncate getpid kill lseek
 malloc memcmp memcpy memmove memset mmap munmap open pathmgr_symlink pathmgr_unlink read rename signal snprintf spawn strcat strchr strcmp
 strcspn strlen strncmp strstr unlink usleep waitpid write""".split())
 SOCKET = set("connect fcntl recv recvfrom send sendto setsockopt socket".split())
@@ -81,7 +81,7 @@ def main():
         for d in parts:
             (d / "plugin").mkdir(parents=True)
         fake = [*CXX, "-DNBTS_FAKE", '-DNBTS_RAM="."', '-DNBTS_SLOT="plugin"', '-DNBTS_SHARED="shared"', '-DNBTS_KEEP="."', "-DNBTS_PROVEN_MS=4000",
-                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-c"]
+                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-DNBTS_FORGET_SEC=7", "-c"]
         musl = ["-target", "x86-linux-musl", "-static", "-mstackrealign", "-O1", "-Wall", "-Wno-unused-private-field"]
         run("c++", *fake, HERE / "plugin.cpp", "-o", t / "plugin.o")
         run("c++", *fake, HERE / "service.cpp", "-o", t / "service.o")

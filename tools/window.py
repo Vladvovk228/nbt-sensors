@@ -135,7 +135,7 @@ class Window:
             os.startfile(car.FOLDER)
 
     def leave(self):
-        if self.busy in ("install", "uninstall", "on", "off") and not messagebox.askyesno("Идёт работа с машиной", "Прервать? Незаконченная версия не запустится, но её придётся поставить заново.", icon="warning", default="no"):
+        if self.busy and installer.unfinished and not messagebox.askyesno("Идёт работа с машиной", "Прервать?\n\n" + installer.unfinished, icon="warning", default="no"):
             return
         self.root.destroy()
 

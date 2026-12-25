@@ -240,6 +240,8 @@ static void gearbox() {
     send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(1500);
     CHECK(text("gateway.log").empty());                       // страница закрыта: коробку не тревожим
     setFocus(true); run(2500);
+    CHECK(text("gateway.log").empty());                       // двигатель не работает: тоже
+    send("engine.RPMSpeed", "{\"RPMSpeed\":700}"); run(2500);
     const std::string some = last("p-gearbox.png");
     CHECK(text("gateway.log").find("000000050001f41822da12") == 0 && text("nbt-sensors-svc.log").find("gearbox: first answer, C 48") != std::string::npos);
     run(6500);                                                // третий вопрос без ответа
@@ -299,10 +301,22 @@ static void damage() {
     const std::string some = last("p-tyres.png");
     CHECK(some != none && text("nbt-sensors-svc.log").find("tyres, raw: 60 61 62 63 / 24 25 26 27") != std::string::npos);
     const size_t same = frames(); run(2500); CHECK(frames() == same);     // не меняются: не рисуем
+    send("sensors.battery", "{\"battery\":255}");                        // iDrive ещё говорит: числа не забываем
     monitor[0] = 5; run(3000); CHECK(last() == none);                    // объект стал чужим: снова "--"
+    send("sensors.battery", "{\"battery\":255}");
     monitorPointer = (unsigned*)16; run(3000); CHECK(last() == none && alive(lastPid));   // адрес в никуда: программа жива
     pluginAppInfo.destroy(a);
     unlink((dir + "/plugin/tyres.cfg").c_str());
+
+    // долгая тишина: числа убираем, но с первым же сообщением возвращаем все, а не только изменившееся
+    reset(); a = create(); setFocus(true); run(3600);
+    send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); send("sensors.battery", "{\"battery\":61}"); run(1500);
+    const std::string full = last();
+    run(3500); CHECK(last() == full);
+    run(8500); CHECK(last() != full);
+    send("driving.speedActual", "{\"speedActual\":3}"); run(1500);
+    CHECK(last("p-back.png") == full);
+    pluginAppInfo.destroy(a);
 
     // демо-запись вместо машины
     reset(); copy("synthetic.log", "nbt-sensors-demo.log");

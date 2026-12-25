@@ -171,13 +171,14 @@ int serve(Shared& m) {
             }
             if (now / 1000 != second) {
                 second = now / 1000;
-                if (m.heard && second - (long long)m.heard < kQuietSec) app.t.sourceAlive(now);   // CDS молчит, пока ничего не меняется
+                if (m.heard && second - (long long)m.heard < NBTS_FORGET_SEC) app.t.sourceAlive(now);   // CDS молчит, пока ничего не меняется
                 app.second(now);
                 records.keep(app, log);
                 tyres.poll(now, app.tyres, log);
             }
-            // не на странице разгона и не в спящей машине: лишние вопросы не дали бы блокам уснуть
-            gearbox.poll(now, m.visible && m.page != 2 && m.heard && now / 1000 - (long long)m.heard < kQuietSec, app, log);
+            // не на странице разгона, не в спящей машине и не с заглушенным двигателем: лишние вопросы не дали бы блокам уснуть
+            // и мешали бы диагностике (ISTA, E-Sys)
+            gearbox.poll(now, app.engineRecently(now) && m.visible && m.page != 2 && m.heard && now / 1000 - (long long)m.heard < kQuietSec, app, log);
         }
         const uint32_t want = m.view;
         if (!m.visible || m.ready || (want == view && now - drawn < (m.page == 1 ? kGraphEveryMs : kDrawEveryMs))) continue;   // 1: температуры, они меняются медленно
@@ -193,7 +194,8 @@ int serve(Shared& m) {
         total += took;
         if (took > worst) worst = took;
         if (++frames <= 3) { log("frame, KB", m.pngSize / 1024); log("  took ms", took); }
-        if (frames % 100 == 0) { log("100 frames, average ms", total / 100); log("  worst ms", worst); worst = total = 0; }
+        if (frames % 1000 == 0) { log("1000 frames, average ms", total / 1000);   // редко: в журнале всего 300 строк
+            log("  worst ms", worst); worst = total = 0; }
         __sync_synchronize();
         m.ready = m.pngSize != 0;
     }

@@ -193,6 +193,23 @@ int main() {
         for (int i = 0; i < kProperties; ++i) asked = asked || !strcmp(propertyName(i), "sensors.temperatureInterior");
         CHECK(asked && !propertyName(kProperties));
     }
+    {   // у каждого показателя своё имя
+        for (int i = 0; i < kIdCount; ++i) for (int j = 0; j <= i; ++j) CHECK(idName(i) && (i == j || strcmp(idName(i), idName(j))));
+        CHECK(!strcmp(idName(kInside), "inside") && !strcmp(idName(kRange), "range") && !strcmp(idName(kAccelLong), "g_long"));
+    }
+    {   // двигатель работал недавно: только тогда спрашиваем коробку
+        App a;
+        a.second(0); CHECK(!a.engineRecently(1000));
+        a.feed("engine.RPMSpeed", "{\"RPMSpeed\":0}", 1000); a.feed("driving.speedActual", "{\"speedActual\":5}", 1000); a.second(1000);
+        CHECK(!a.engineRecently(2000));                                    // катится с заглушенным: обороты важнее скорости
+        a.feed("engine.RPMSpeed", "{\"RPMSpeed\":720}", 3000); a.second(3000);
+        CHECK(a.engineRecently(3000));
+        a.feed("engine.RPMSpeed", "{\"RPMSpeed\":0}", 4000); a.second(4000);
+        CHECK(a.engineRecently(100000) && !a.engineRecently(3000 + 121000));   // старт-стоп на светофоре не мешает
+        App b;                                                             // машина оборотов не отдаёт: судим по скорости
+        b.feed("engine.RPMSpeed", "{\"RPMSpeed\":65535}", 0); b.feed("driving.speedActual", "{\"speedActual\":5}", 0); b.second(0);
+        CHECK(b.engineRecently(1000));
+    }
     {   // рекорды переживают выключение
         App a, b;
         char t[64];

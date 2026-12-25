@@ -43,7 +43,7 @@ WANTED = {
     "Frutiger.ttf": [FONT.rsplit("/", 1)[0]], "HmiMain3D": ["/opt/hmi/bin/zipped", "/boot/bin", "/opt/hmi/bin", "/*/bin", "/opt/*/bin", "/opt/*/*/bin", "/fs/sda?/bin", "/fs/sda?/*/bin", "/fs/sda?/*/*/bin", "/proc/boot"],
 }
 OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa", "-oMACs=+hmac-sha1",
-           "-oPreferredAuthentications=password,keyboard-interactive", "-oPubkeyAuthentication=no"]
+           "-oPreferredAuthentications=password,keyboard-interactive", "-oPubkeyAuthentication=no", "-oServerAliveInterval=15", "-oServerAliveCountMax=8"]
 
 
 # Читает память процесса с целой страницы; пишет только в ответ
@@ -51,6 +51,7 @@ READ = "dd if=%s/proc/%d/as bs=4096 skip=%d count=%d 2>/dev/null"
 # Команды для записи принимает этот цикл, а не сама оболочка: read берёт из связи ровно одну строку, а оболочка может
 # прочитать с запасом и принять начало файла за команды
 LOOP = 'while read -r l; do eval "$l"; done'
+PART, SLOW = 65536, 90   # байт за раз; секунд на одну часть, дольше: связь считаем оборванной
 BASE = 0x8048000   # с этого адреса лежит HmiMain3D
 
 
@@ -61,11 +62,12 @@ class Car:
         self.root, self.n = root, 0
         self.p = command if hasattr(command, "stdin") else subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)   # или готовая связь: remote.py
 
-    def run(self, command):
+    def talk(self, line, payload=b""):
+        """Команда и, если есть, байты для неё. Одним куском: оболочка, которая читает с запасом, выдаст себя сразу."""
         self.n += 1
         end = b"\n@@DONE%d\n" % self.n
         try:
-            self.p.stdin.write(("%s; echo; echo @@DONE%d\n" % (command, self.n)).encode())
+            self.p.stdin.write(("%s; echo; echo @@DONE%d\n" % (line, self.n)).encode() + payload)
             self.p.stdin.flush()
         except OSError:
             raise ValueError("связь прервалась") from None
@@ -77,23 +79,18 @@ class Car:
             out += part
         return bytes(out[:-len(end)])
 
+    def run(self, command):
+        return self.talk(command)
+
     def send(self, path, data):
-        """Файл в машину. dd берёт из этой же связи ровно столько байт, сколько сказано; остальное читает оболочка."""
-        self.n += 1
-        end = b"\n@@DONE%d\n" % self.n
-        try:
-            self.p.stdin.write(("dd ibs=1 obs=4096 count=%d of=%s 2>/dev/null; echo; echo @@DONE%d\n" % (len(data), path, self.n)).encode())
-            self.p.stdin.flush()
-            self.p.stdin.write(data)
-            self.p.stdin.flush()
-        except OSError:
-            raise ValueError("связь прервалась") from None
-        out = bytearray()
-        while not out.endswith(end):
-            part = self.p.stdout.read1(1 << 16)
-            if not part:
-                raise ValueError("связь прервалась")
-            out += part
+        """Файл в машину, частями. dd берёт из этой же связи ровно столько байт, сколько сказано; остальное читает оболочка."""
+        for at in range(0, max(len(data), 1), PART):
+            part = data[at:at + PART]
+            watch = self.limit(SLOW)
+            try:
+                self.talk("dd ibs=1 obs=4096 count=%d 2>/dev/null %s %s" % (len(part), ">>" if at else ">", path), part)
+            finally:
+                watch.cancel()
 
     def limit(self, seconds):
         """Оборвать связь, если не уложились; cancel() отменяет."""
@@ -248,6 +245,8 @@ def fetch(link):
     """Всё нужное из машины в local/car."""
     text, files = parse(link.run(script()))
     FOLDER.mkdir(parents=True, exist_ok=True)
+    for name in WANTED:
+        (FOLDER / name).unlink(missing_ok=True)   # могли остаться от другой машины или прошивки
     if not any(path.endswith("/HmiMain3D") for path in files):
         print("Читаю программу iDrive из памяти, 32 МБ...", flush=True)
         program = link.program(link.hmi_pid())

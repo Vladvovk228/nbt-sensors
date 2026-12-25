@@ -57,12 +57,11 @@ class Link(car.Car):
         if self.stop is not None and self.count > self.stop:
             raise ValueError("связь прервалась")
 
-    def run(self, command):
+    def talk(self, line, payload=b""):
         self._tick()
-        return super().run(command)
+        return super().talk(line, payload)
 
     def send(self, path, data):
-        self._tick()
         return super().send(path, data[:9] + b"?" + data[10:] if self.spoil and len(data) > 7000 else data)
 
 
@@ -97,7 +96,7 @@ def loader(root):
     for s in (first, "ab".replace(first, "")):
         d = rt / ("slot-" + s)
         tries = int((d / "tries").read_text()) if (d / "tries").is_file() else 0
-        if (d / "libNbtSensorsMain.so").is_file() and not (d / "incomplete").exists() and tries < (5 if (d / "proven").is_file() else 1):
+        if (d / "libNbtSensorsMain.so").is_file() and not (d / "incomplete").exists() and tries < (9 if (d / "proven").is_file() else 1):
             return s
     return None
 
@@ -146,6 +145,10 @@ with tempfile.TemporaryDirectory() as t:
     # выключить и включить
     ins.switch(k, False); assert (root / OURS[0] / "disabled").is_file() and ins.look(k)["disabled"]
     ins.switch(k, True); assert not (root / OURS[0] / "disabled").exists()
+    # проверенная версия устала от коротких включений: «Включить» возвращает её, сорвавшуюся новую не трогает
+    (a / "tries").write_text("9")
+    assert loader(root) is None and any("Включить" in l for l in ins.describe(ins.look(k)))
+    ins.switch(k, True); assert loader(root) == "a" and (root / OURS[0] / "slot-b/tries").read_text() == "1"
     # чужое в нашей папке не удаляем
     (root / OURS[0] / "photo.jpg").write_text("?")
     left = ins.uninstall(k, say=lambda *_: None, pause=0)
@@ -183,7 +186,7 @@ def broken(case):
 
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
     for first in (True, False):
-        ends = list(pool.map(broken, [(first, n) for n in range(80)]))
+        ends = list(pool.map(broken, [(first, n) for n in range(90)]))
         assert ends[-1] and not any(ends[:30]) and ends == sorted(ends), ends      # все места обрыва перебраны
 
 # испорченный по дороге файл не ставится
@@ -210,11 +213,66 @@ with tempfile.TemporaryDirectory() as t:
                 ins.install(k, v1, say=lambda *_: None, pause=0)
                 raise SystemExit("не заметил, что файлы не передаются")
         except ins.Problem as error:
-            assert "ничего не изменено" in str(error)
+            assert "не передаются" in str(error) and not ins.unfinished
             k.p.stdin.close() if k.p.poll() is None else None
             k.p.wait(5)
         assert {n: b for n, b in everything(root).items() if "nbt-sensors-probe" not in n} == before
     ins.PATIENCE = 20
+
+# оболочка, которая читает с запасом, должна быть поймана всегда, а не почти всегда
+if shutil.which("dash"):
+    def eager(_):
+        with tempfile.TemporaryDirectory() as t:
+            machine(t)
+            k = car.Car(["dash"], t)
+            try:
+                ins.probe(k)
+                return False
+            except ins.Problem:
+                return True
+            finally:
+                k.p.kill(); k.p.wait()
+    ins.PATIENCE = 1
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(eager, range(120)))
+    ins.PATIENCE = 20
+
+# что сказать, если прервали: правда зависит от того, где остановились
+with tempfile.TemporaryDirectory() as t:
+    root = machine(t)
+    seen = []
+    class Curious(Link):
+        def talk(self, line, payload=b""):
+            seen.append((loader(root), ins.unfinished))
+            return super().talk(line, payload)
+    k = Curious([SHELL, "-c", car.LOOP], str(root))
+    ins.install(k, v2, say=lambda *_: None, pause=0)
+    assert all(("не запустится" in text) == (slot is None) for slot, text in seen if text) and any(slot and "записана целиком" in text for slot, text in seen)
+    (root / OURS[0] / "slot-a/proven").write_text("yes")
+    (root / "fs/ram3/nbt-sensors-info").write_text("running=a\nselected=a\n")
+    del seen[:]
+    ins.install(k, v3, say=lambda *_: None, pause=0)      # обновление: новая версия выбрана раньше, чем записан последний файл
+    assert loader(root) == "b" and not [text for slot, text in seen if slot == "b" and "не запустится" in text], seen
+    assert any("Прежняя версия цела" in text for slot, text in seen if slot == "a")
+    del seen[:]
+    ins.uninstall(k, say=lambda *_: None, pause=0)
+    assert all("Удаление не закончено" in text for slot, text in seen if slot is None and text) and not any("Незаконченная" in text for _, text in seen)
+    k.close()
+
+# файлы прошлой машины в новую проверку не попадают
+with tempfile.TemporaryDirectory() as t:
+    keep, car.FOLDER = car.FOLDER, pathlib.Path(t, "local")
+    car.FOLDER.mkdir()
+    for n in ("libsocket.so.3", "HmiMain3D", "Frutiger.ttf"):
+        (car.FOLDER / n).write_bytes(b"other car")
+    class Bare:
+        root = ""
+        run = staticmethod(lambda c: b"@@TEXT\nx\n@@END" if "@@TEXT" in c else b"")
+        hmi_pid = staticmethod(lambda: 42)
+        program = staticmethod(lambda pid: None)
+    car.fetch(Bare())
+    assert not [p.name for p in car.FOLDER.iterdir() if p.read_bytes() == b"other car"]
+    car.FOLDER = keep
 
 # коробка: сама ответила; молчит, но настройка есть в прежней версии; ничего нет
 import gearbox

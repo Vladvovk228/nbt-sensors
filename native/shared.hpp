@@ -19,10 +19,16 @@ namespace nbts {
 // Свойства CDS; номер в Sample
 inline const char* propertyName(int i) {
     static const char* const n[] = {"driving.speedActual", "driving.gear", "engine.temperature", "sensors.temperatureExterior", "sensors.fuel", "sensors.battery",
-                                    "sensors.temperatureInterior"};
+                                    "sensors.temperatureInterior", "engine.RPMSpeed"};
     return i >= 0 && i < (int)(sizeof n / sizeof *n) ? n[i] : 0;
 }
-enum { kProperties = 7, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425333 };
+enum { kProperties = 8, kRing = 64, kPngMax = kViewW * kViewH * 4 + 1000, kEmptyMax = 262144, kMagic = 0x4E425334 };
+
+// CDS сообщает только изменения, поэтому тишина не значит, что числа устарели: на стоянке их могут не менять минутами. Через
+// столько секунд тишины числа всё же убираем, а с первым новым сообщением плагин повторяет все последние
+#ifndef NBTS_FORGET_SEC
+#define NBTS_FORGET_SEC 600
+#endif
 
 struct Sample { long long ms; int property; char json[160]; };
 

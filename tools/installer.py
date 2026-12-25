@@ -25,6 +25,10 @@ OPTIONAL = ("tyres.cfg", "gearbox.cfg")              # нет в новой ве
 MARKS = ("incomplete", "proven", "tries", "version")
 LOADER = {"libNbtSensors.so": 0o755, "NbtSensors.manifest": 0o644}   # манифест последним: без него iDrive плагина не видит
 ask = input
+unfinished = ""   # что сказать, если прервут прямо сейчас
+HALF = "Незаконченная версия помечена и не запустится. Повторите установку."
+WHOLE = "Версия уже записана целиком и запустится после перезапуска NBT. Не нужна: «Удалить» (uninstall)."
+GONE = "Удаление не закончено, повторите его."
 STATUS = "py -3 tools\\car.py status"
 
 
@@ -129,15 +133,17 @@ def describe(s):
     lines = []
     for name, x in s["slots"].items():
         if x["there"] or x["incomplete"]:
-            limit = 5 if x["proven"] else 1
+            limit = 9 if x["proven"] else 1
             what = "установка не закончена, запускаться не будет" if x["incomplete"] else \
                 "запущена, отметки «работает» ещё нет (она ставится через две минуты)" if s["running"] == name and not x["proven"] and x["tries"] == "1" else \
-                "не доработала до отметки, больше не запускается" if not x["tries"].isdigit() or int(x["tries"]) >= limit else \
+                "много коротких включений подряд, поэтому не запускается: «Включить» (on) вернёт" if x["proven"] and (not x["tries"].isdigit() or int(x["tries"]) >= limit) else \
+                "не доработала до отметки, больше не запускается: поставьте заново" if not x["tries"].isdigit() or int(x["tries"]) >= limit else \
                 "проверена: работала дольше двух минут" if x["proven"] else "ещё не запускалась"
             lines.append("Слот %s: версия %s, %s%s" % (name, x["version"], what, ", выбран" if name == s["selected"] else ""))
     if not s["installed"]:
         lines.append("Плагин не установлен")
     now = {"a": "слот a", "b": "слот b", "none": "ничего, обе версии непригодны", "disabled": "ничего, плагин выключен",
+           "unsafe": "ничего: не удалось надёжно записать счётчик запусков, без него плагин не включается",
            "restarts": "ничего: iDrive перезапускался несколько раз подряд, до перезагрузки NBT плагин отдыхает"}
     if s["running"]:
         lines.append("С последнего включения работает: " + now.get(s["running"], s["running"]))
@@ -163,15 +169,18 @@ def probe(link):
     if good:
         Writer(link).remove(PROBE)
     else:
-        raise Problem("файлы не передаются как надо, в машине ничего не изменено")
+        raise Problem("файлы не передаются как надо")
 
 
 def install(link, p, say=print, pause=None):
+    global unfinished
+    unfinished = ""
     probe(link)
     s = look(link)
     slot = target(s)
     w, d = Writer(link), RT + "/slot-" + slot
     say("Пишу в слот %s" % slot)
+    unfinished = HALF + (" Прежняя версия цела." if s["slots"]["b" if slot == "a" else "a"]["there"] else "")
     w.folder(d)
     w.put(d + "/incomplete", b"x\n", 0o644)
     for name in ("proven", "tries", *(n for n in OPTIONAL if n not in p["slot"])):
@@ -183,18 +192,25 @@ def install(link, p, say=print, pause=None):
     w.folder(PLUGIN)
     w.put(PLUGIN + "/libNbtSensors.so", *p["plugin"]["libNbtSensors.so"])
     w.remove(d + "/incomplete")
+    if s["installed"]:
+        unfinished = WHOLE       # манифест уже есть: новую версию включает эта запись
     w.put(RT + "/slot", (slot + "\n").encode(), 0o644)
     w.put(PLUGIN + "/NbtSensors.manifest", *p["plugin"]["NbtSensors.manifest"])
+    unfinished = WHOLE
     settle(link, say, pause)
+    unfinished = ""
     return slot
 
 
 def uninstall(link, say=print, pause=None):
     """Список оставшихся чужих файлов; None: плагина и не было."""
+    global unfinished
+    unfinished = ""
     folders = [d for d in (PLUGIN, RT + "/slot-a", RT + "/slot-b", RT) if b"@@YES" in link.run("if test -d %s%s; then echo @@YES; fi" % (link.root, d))]
     if not folders:
         return None
     w, left = Writer(link), []
+    unfinished = GONE
     names = {PLUGIN: ("NbtSensors.manifest", "libNbtSensors.so"), RT: ("slot", "disabled", "best")}   # манифест первым
     for d in folders:
         for n in names.get(d, (*SLOT, *OPTIONAL, *MARKS)):
@@ -203,12 +219,16 @@ def uninstall(link, say=print, pause=None):
         say("  удаляю " + d)
         left += [f for f in w.drop_folder(d) if f not in folders]
     settle(link, say, pause)
+    unfinished = ""
     return left
 
 
 def switch(link, on):
     if on:
         Writer(link).remove(RT + "/disabled")
+        for name, x in look(link)["slots"].items():      # проверенной версии прощаем накопленные короткие включения
+            if x["proven"] and not x["incomplete"]:
+                Writer(link).remove(RT + "/slot-%s/tries" % name)
     else:
         Writer(link).put(RT + "/disabled", b"x\n", 0o644)
 
@@ -241,7 +261,8 @@ def gearbox_setting(link, s):
 
 def command(what, ip, port, dry):
     link = connect(ip, port, car.LOOP)
-    writing = False
+    global unfinished
+    unfinished = ""
     try:
         if what == "install":
             if not report(fetch(link)):
@@ -259,7 +280,6 @@ def command(what, ip, port, dry):
             if ask("\nНапишите УСТАНОВИТЬ, чтобы продолжить, или просто Enter для отмены: ").strip().casefold() not in ("установить", "install"):
                 print("Отменено, в машине ничего не изменено.")
                 return
-            writing = True
             install(link, p, print)
             print("\nГотово. Плагин появится после перезапуска NBT, машина при этом стоит.\nПерезапустить: держать кнопку громкости около 30 секунд. Через три минуты после этого:  %s" % STATUS)
         elif what == "uninstall":
@@ -267,7 +287,6 @@ def command(what, ip, port, dry):
             if ask("\nБудут удалены обе версии, настройки и рекорды. Напишите УДАЛИТЬ или просто Enter для отмены: ").strip().casefold() not in ("удалить", "uninstall"):
                 print("Отменено, в машине ничего не изменено.")
                 return
-            writing = True
             left = uninstall(link, print)
             print("Плагина в машине и не было." if left is None else "Удалено. Из меню пропадёт после перезапуска NBT." + ("\nНе наши файлы оставил: " + ", ".join(left) if left else ""))
         elif what == "status":
@@ -283,13 +302,14 @@ def command(what, ip, port, dry):
         else:
             if not look(link)["installed"]:
                 raise SystemExit("Плагин не установлен")
-            writing = True
+            unfinished = "Повторите то же самое."
             switch(link, what == "on")
             settle(link, print, None)
+            unfinished = ""
             print("Плагин %s со следующего перезапуска NBT." % ("включится" if what == "on" else "выключится"))
     except (Problem, ValueError) as error:
-        raise SystemExit("Не получилось: %s.%s" % (error, "" if not writing else " Незаконченная версия помечена и не запустится. Повторите то же самое.")) from None
+        raise SystemExit("Не получилось: %s. %s" % (error, unfinished or "В машине ничего не изменено.")) from None
     except KeyboardInterrupt:
-        raise SystemExit("\nОстановлено." + (" Незаконченная версия помечена и не запустится. Повторите то же самое." if writing else " В машине ничего не изменено.")) from None
+        raise SystemExit("\nОстановлено. " + (unfinished or "В машине ничего не изменено.")) from None
     finally:
         link.close()

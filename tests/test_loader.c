@@ -12,6 +12,16 @@
 #define USB1 ROOT "/usb1/"
 __attribute__((unused)) static int pathmgr_symlink(const char *to, const char *link) { return symlink(to, link); }
 __attribute__((unused)) static int pathmgr_unlink(const char *link) { return unlink(link); }
+/* Диск NBT закрепляет записи раз в 10 секунд или по fsync. disk: то, что останется, если блок сбросится прямо сейчас */
+static int broken_sync, synced;
+static int test_fsync(int f)
+{
+    (void)f;
+    if (broken_sync) return -1;
+    ++synced;
+    return system("rm -rf " ROOT "/disk && cp -a " ROOT "/rt " ROOT "/disk");
+}
+#define fsync test_fsync
 #include "../native/loader.c"
 
 static int bad;
@@ -43,10 +53,10 @@ int main(void)
     CHECK(start() == 0 && strstr(get(INFO), "running=none"));  /* обе плохие: iDrive работает без нас */
     CHECK(start() == 0);
 
-    fresh();                                                   /* проверенная версия: прощаем четыре коротких запуска */
+    fresh();                                                   /* проверенная версия: прощаем восемь коротких запусков */
     put_file(RT "slot-a/proven", "");
     unlink(RT "slot-b/libNbtSensorsMain.so");
-    for (int i = 0; i < 5; ++i) CHECK(start() == 'a');
+    for (int i = 0; i < 9; ++i) CHECK(start() == 'a');         /* машину девять раз подряд открыли и закрыли */
     CHECK(start() == 0);
     put_file(RT "slot-a/tries", "0");                          /* отметка "работает": счёт заново */
     CHECK(start() == 'a');
@@ -75,6 +85,18 @@ int main(void)
     CHECK(start() == 0);
     sh("cd " ROOT " && find rt usb0 usb1 -delete");
     CHECK(start() == 0);                                       /* папок нет вовсе */
+    fresh();                                                   /* версия роняет весь блок сразу после загрузки: счётчик обязан уцелеть */
+    sh("rm -rf " ROOT "/disk && cp -a " ROOT "/rt " ROOT "/disk");
+    CHECK(start() == 'a');
+    sh("rm -rf " ROOT "/rt && cp -a " ROOT "/disk " ROOT "/rt");
+    CHECK(start() == 'b');
+    sh("rm -rf " ROOT "/rt && cp -a " ROOT "/disk " ROOT "/rt");
+    CHECK(start() == 0 && synced > 0);
+    fresh();
+    broken_sync = 1;                                           /* закрепить запись не удалось: защиты нет, не запускаемся */
+    CHECK(start() == 0 && strstr(get(INFO), "unsafe"));
+    broken_sync = 0;
+
     fresh();                                                   /* iDrive падает поздно, уже после отметки, и встаёт без перезагрузки блока */
     put_file(RT "slot-a/proven", "");
     CHECK(start() == 'a');

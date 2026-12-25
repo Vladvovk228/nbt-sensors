@@ -17,10 +17,12 @@ struct App {
     enum { kHist = 121, kHistStep = 5000 };   // 10 минут
     double ho[kHist], hc[kHist];
     int nh;
-    long long lastH;
-    App() : s100(0, 100), s200(100, 200), nh(0), lastH(-kHistStep) {}
+    long long lastH, lastRun;                  // lastRun: когда двигатель работал, -1: ещё не видели
+    App() : s100(0, 100), s200(100, 200), nh(0), lastH(-kHistStep), lastRun(-1) {}
 
     void gearbox(bool ok, double c) { t.setAtf(ok, c); }
+    // Работал последние две минуты (старт-стоп на светофоре не в счёт). Нет оборотов: судим по скорости
+    bool engineRecently(long long ms) const { return lastRun >= 0 && ms - lastRun <= 120000; }
     bool feed(const char* name, const char* json, long long ms) {
         if (!t.alive(ms)) tyres.clear();
         t.sourceAlive(ms);
@@ -35,6 +37,8 @@ struct App {
     }
     void second(long long ms) {
         t.tick(ms);
+        const Value rpm = t.get(kRpm, ms), speed = t.get(kSpeed, ms);
+        if (rpm.ok ? rpm.v > 300 : speed.ok && speed.v > 0) lastRun = ms;
         const Value o = t.get(kOil, ms), c = t.get(kCoolant, ms);
         warm.update(o, ms);
         oil.update(o, ms); coolant.update(c, ms); atf.update(t.get(kAtf, ms), ms);

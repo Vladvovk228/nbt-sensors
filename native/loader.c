@@ -6,8 +6,9 @@
  *   2. слот годен, если в нём есть плагин, нет отметки incomplete (её держит установщик, пока пишет) и счётчик tries
  *      меньше предела. Выбранный не годен: берём другой, оба не годны: iDrive работает без нас;
  *   3. tries увеличиваем ДО загрузки. Плагин обнулит его, когда проработает две минуты, и оставит отметку proven.
- *      Новой версии прощаем 0 сорвавшихся стартов, проверенной 4 (короткое пробуждение блока тоже выглядит как срыв);
- *      не удалось записать счётчик: не загружаем, потому что защиты нет;
+ *      Новой версии прощаем 0 сорвавшихся стартов, проверенной 8 (короткое пробуждение блока тоже выглядит как срыв).
+ *      Диск NBT (fs-qnx6) закрепляет записи раз в 10 секунд; если версия роняет весь блок раньше, счётчик пропал бы и она
+ *      грузилась бы вечно. Поэтому fsync, и только потом загрузка. Не удалось записать или закрепить: не загружаем;
  *   4. счёт запусков в RAM: iDrive поднялся больше трёх раз без перезагрузки блока, значит, он падает поздно, уже после
  *      отметки. До перезагрузки (RAM очистится) работаем без плагина;
  *   5. ссылка /fs/ram3/nbt-sensors-slot ведёт в выбранный слот, через неё манифест находит страницу и тексты.
@@ -26,7 +27,7 @@
 #define USB1 "/fs/usb1/"
 #endif
 #define STICK "disable_sensors.txt"
-enum { LIMIT_NEW = 1, LIMIT_PROVEN = 5, LIMIT_BOOT = 3 };
+enum { LIMIT_NEW = 1, LIMIT_PROVEN = 9, LIMIT_BOOT = 3 };
 
 struct PluginAppInfo {
     unsigned short major, minor;
@@ -54,7 +55,8 @@ static int read_small(const char *path, char *out, int size)
     out[n < 0 ? 0 : n] = 0;
     return n;
 }
-static int write_whole(const char *path, const char *text)   /* рядом, затем rename: половины файла не бывает */
+/* рядом, затем rename: половины файла не бывает. keep: вернуться, только когда это уже точно на диске */
+static int write_whole(const char *path, const char *text, int keep)
 {
     char tmp[160];
     int f, n = 0, ok;
@@ -63,8 +65,8 @@ static int write_whole(const char *path, const char *text)   /* рядом, за
     f = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (f < 0) return 0;
     ok = write(f, text, n) == n;
-    ok = close(f) == 0 && ok;
-    return ok && rename(tmp, path) == 0;
+    ok = ok && rename(tmp, path) == 0 && (!keep || fsync(f) == 0);   /* после rename: закрепит и содержимое, и имя */
+    return close(f) == 0 && ok;
 }
 
 static int count(const char *path)   /* цифра из файла; нет файла: 0, испорчен: предел */
@@ -88,7 +90,7 @@ static void info(const char *running, const char *selected)   /* для --log и
 {
     char b[80];
     put(put(put(put(put(b, "running="), running), "\nselected="), selected), "\n");
-    write_whole(INFO, b);
+    write_whole(INFO, b, 0);
 }
 
 static void *create(void *dispatcher, const char *name, const void *parameters, const void *configuration)
@@ -103,9 +105,9 @@ static void *create(void *dispatcher, const char *name, const void *parameters, 
     if (!run[0]) return 0;
     if (count(STARTS) >= LIMIT_BOOT) { info("restarts", want); return 0; }
     number[0] = (char)('0' + count(STARTS) + 1);
-    if (!write_whole(STARTS, number)) { info("none", want); return 0; }
+    if (!write_whole(STARTS, number, 0)) { info("none", want); return 0; }
     number[0] = (char)('0' + tries(run[0]) + 1);
-    if (!write_whole(in_slot(p, run[0], "tries"), number)) { info("none", want); return 0; }
+    if (!write_whole(in_slot(p, run[0], "tries"), number, 1)) { info("unsafe", want); return 0; }
     in_slot(p, run[0], "");
     { int n = 0; while (p[n]) ++n; p[n - 1] = 0; }   /* папка без косой черты в конце */
     pathmgr_unlink(LINK);

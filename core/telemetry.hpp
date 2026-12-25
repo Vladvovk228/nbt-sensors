@@ -10,13 +10,15 @@ namespace nbts {
 
 enum Id {
     kSpeed, kGear, kCoolant, kOil, kAtf, kOutside, kInside, kRange, kFuel, kBattery,
+    kRpm,
     kAccelLong,     // продольное ускорение, g, расчёт по скорости
     kIdCount
 };
 
 inline const char* idName(int i) {
-    static const char* const n[kIdCount] = {"speed", "gear", "coolant", "oil", "atf", "outside", "range", "fuel",
-                                            "battery", "g_long"};
+    static const char* const n[] = {"speed", "gear", "coolant", "oil", "atf", "outside", "inside", "range", "fuel", "battery", "rpm", "g_long"};
+    typedef char EveryIdHasAName[sizeof n / sizeof *n == kIdCount ? 1 : -1];
+    (void)sizeof(EveryIdHasAName);
     return i >= 0 && i < kIdCount ? n[i] : "?";
 }
 
@@ -100,6 +102,7 @@ public:
     // Одно свойство. false: ядру оно не нужно.
     bool onCds(const char* name, const char* json) {
         if (!strcmp(name, "driving.speedActual")) { put(kSpeed, json, "speedActual", 0, 400); return true; }
+        if (!strcmp(name, "engine.RPMSpeed")) { put(kRpm, json, "RPMSpeed", 0, 9000); return true; }   // 65535: нет данных
         if (!strcmp(name, "driving.gear")) { put(kGear, json, "gear", 0, 14); return true; }   // 15: нет данных
         if (!strcmp(name, "engine.temperature")) {
             put(kCoolant, json, "engine", -50, 160);

@@ -56,7 +56,10 @@ bool onCds(void* object, const bmw::BasicString<unsigned short>& v) {
     for (; p && p[n] && n < sizeof s.json - 1; ++n) s.json[n] = p[n] < 0x80 ? (char)p[n] : '?';
     s.json[n] = 0;
     s.ms = nowMs();
-    g_shared->heard = (uint32_t)(s.ms / 1000);
+    const uint32_t second = (uint32_t)(s.ms / 1000);
+    if (g_shared->heard && second - g_shared->heard >= NBTS_FORGET_SEC)
+        for (int i = 0; i < kProperties; ++i) if (g_last[i].ms) { g_last[i].ms = s.ms; g_unsent[i] = true; }
+    g_shared->heard = second;
     g_unsent[s.property] = !send(s.property);
     return true;
 }
@@ -142,7 +145,7 @@ private:
         how.flags = kSpawnNewGroup | kSpawnSetMask | kSpawnSetDefaults;
         how.defaults[0] = how.defaults[1] = 0xFFFFFFFFu;
         char path[] = NBTS_SLOT "/nbt_sensors", shared[] = NBTS_SHARED;
-        char lib[] = "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib";   // LD_PRELOAD iDrive не передаём
+        char lib[] = "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib:/proc/boot";   // LD_PRELOAD iDrive не передаём
         char* const argv[] = {path, shared, 0};
         char* const env[] = {lib, 0};
         pid_ = null < 0 ? -1 : spawn(path, 3, fds, &how, argv, env);
