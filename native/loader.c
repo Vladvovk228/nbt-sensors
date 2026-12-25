@@ -8,7 +8,9 @@
  *   3. tries увеличиваем ДО загрузки. Плагин обнулит его, когда проработает две минуты, и оставит отметку proven.
  *      Новой версии прощаем 0 сорвавшихся стартов, проверенной 4 (короткое пробуждение блока тоже выглядит как срыв);
  *      не удалось записать счётчик: не загружаем, потому что защиты нет;
- *   4. ссылка /fs/ram3/nbt-sensors-slot ведёт в выбранный слот, через неё манифест находит страницу и тексты.
+ *   4. счёт запусков в RAM: iDrive поднялся больше трёх раз без перезагрузки блока, значит, он падает поздно, уже после
+ *      отметки. До перезагрузки (RAM очистится) работаем без плагина;
+ *   5. ссылка /fs/ram3/nbt-sensors-slot ведёт в выбранный слот, через неё манифест находит страницу и тексты.
  * Идея слотов и отметок: nbt-aacp (aa_loader.c), код свой. Собирается без библиотек: функции берутся у самого iDrive. */
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -19,11 +21,12 @@
 #define RT "/var/opt/hmi/data/rw/NbtSensorsRT/"
 #define LINK "/fs/ram3/nbt-sensors-slot"
 #define INFO "/fs/ram3/nbt-sensors-info"
+#define STARTS "/fs/ram3/nbt-sensors-starts"
 #define USB0 "/fs/usb0/"
 #define USB1 "/fs/usb1/"
 #endif
 #define STICK "disable_sensors.txt"
-enum { LIMIT_NEW = 1, LIMIT_PROVEN = 5 };
+enum { LIMIT_NEW = 1, LIMIT_PROVEN = 5, LIMIT_BOOT = 3 };
 
 struct PluginAppInfo {
     unsigned short major, minor;
@@ -64,11 +67,16 @@ static int write_whole(const char *path, const char *text)   /* рядом, за
     return ok && rename(tmp, path) == 0;
 }
 
-static int tries(char slot)   /* сколько стартов подряд не дожили до отметки; испорченный файл считаем пределом */
+static int count(const char *path)   /* цифра из файла; нет файла: 0, испорчен: предел */
 {
-    char p[160], b[8];
-    if (!exists(in_slot(p, slot, "tries"))) return 0;
-    return read_small(p, b, sizeof b) >= 1 && b[0] >= '0' && b[0] <= '9' ? b[0] - '0' : 9;
+    char b[8];
+    if (!exists(path)) return 0;
+    return read_small(path, b, sizeof b) >= 1 && b[0] >= '0' && b[0] <= '9' ? b[0] - '0' : 9;
+}
+static int tries(char slot)   /* сколько стартов подряд не дожили до отметки */
+{
+    char p[160];
+    return count(in_slot(p, slot, "tries"));
 }
 static int usable(char slot)
 {
@@ -85,7 +93,7 @@ static void info(const char *running, const char *selected)   /* для --log и
 
 static void *create(void *dispatcher, const char *name, const void *parameters, const void *configuration)
 {
-    char p[160], b[8], count[2] = {0, 0}, run[2] = {0, 0}, want[2] = {'a', 0};
+    char p[160], b[8], number[2] = {0, 0}, run[2] = {0, 0}, want[2] = {'a', 0};
     void *library;
     real = 0;
     if (exists(USB0 STICK) || exists(USB1 STICK) || exists(RT "disabled")) { info("disabled", "-"); return 0; }
@@ -93,8 +101,11 @@ static void *create(void *dispatcher, const char *name, const void *parameters, 
     run[0] = usable(want[0]) ? want[0] : usable(want[0] ^ 'a' ^ 'b') ? want[0] ^ 'a' ^ 'b' : 0;
     info(run[0] ? run : "none", want);
     if (!run[0]) return 0;
-    count[0] = (char)('0' + tries(run[0]) + 1);
-    if (!write_whole(in_slot(p, run[0], "tries"), count)) { info("none", want); return 0; }
+    if (count(STARTS) >= LIMIT_BOOT) { info("restarts", want); return 0; }
+    number[0] = (char)('0' + count(STARTS) + 1);
+    if (!write_whole(STARTS, number)) { info("none", want); return 0; }
+    number[0] = (char)('0' + tries(run[0]) + 1);
+    if (!write_whole(in_slot(p, run[0], "tries"), number)) { info("none", want); return 0; }
     in_slot(p, run[0], "");
     { int n = 0; while (p[n]) ++n; p[n - 1] = 0; }   /* папка без косой черты в конце */
     pathmgr_unlink(LINK);

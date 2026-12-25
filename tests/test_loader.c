@@ -7,6 +7,7 @@
 #define RT ROOT "/rt/"
 #define LINK ROOT "/slot"
 #define INFO ROOT "/info"
+#define STARTS ROOT "/starts"
 #define USB0 ROOT "/usb0/"
 #define USB1 ROOT "/usb1/"
 __attribute__((unused)) static int pathmgr_symlink(const char *to, const char *link) { return symlink(to, link); }
@@ -20,7 +21,9 @@ static void fresh(void) { sh("cd " ROOT " && find . -mindepth 1 ! -name 'main_?.
 static void put_file(const char *name, const char *text) { FILE *f = fopen(name, "w"); fputs(text, f); fclose(f); }
 static const char *get(const char *name) { static char b[200]; FILE *f = fopen(name, "r"); b[0] = 0; if (f) { b[fread(b, 1, 199, f)] = 0; fclose(f); } return b; }
 /* запуск iDrive: 'a', 'b' или 0, если плагина нет */
-static int start(void) { const char *p = (const char *)pluginAppInfo.create(0, "x", 0, 0); return p ? *p : 0; }
+static int again(void) { const char *p = (const char *)pluginAppInfo.create(0, "x", 0, 0); return p ? *p : 0; }
+/* то же после перезагрузки блока: память в RAM чистая */
+static int start(void) { unlink(STARTS); return again(); }
 
 int main(void)
 {
@@ -72,6 +75,20 @@ int main(void)
     CHECK(start() == 0);
     sh("cd " ROOT " && find rt usb0 usb1 -delete");
     CHECK(start() == 0);                                       /* папок нет вовсе */
+    fresh();                                                   /* iDrive падает поздно, уже после отметки, и встаёт без перезагрузки блока */
+    put_file(RT "slot-a/proven", "");
+    CHECK(start() == 'a');
+    for (int i = 0; i < 2; ++i) { put_file(RT "slot-a/tries", "0"); CHECK(again() == 'a'); }
+    put_file(RT "slot-a/tries", "0");
+    CHECK(again() == 0 && strstr(get(INFO), "restarts") && !strcmp(get(RT "slot-a/tries"), "0"));
+    CHECK(again() == 0);
+    CHECK(start() == 'a');                                     /* блок перезагрузили: снова работаем */
+    fresh();
+    put_file(STARTS, "мусор");
+    CHECK(again() == 0);
+    fresh();
+    mkdir(STARTS ".tmp", 0755);                                /* счёт не записать: не запускаемся */
+    CHECK(start() == 0);
     pluginAppInfo.destroy((void *)0);
     printf(bad ? "%d failed\n" : "loader: all passed\n", bad);
     return bad != 0;

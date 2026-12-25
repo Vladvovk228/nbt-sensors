@@ -1,8 +1,14 @@
-"""Подойдёт ли плагин к вашему NBT. ТОЛЬКО ЧТЕНИЕ: одна команда по SSH читает файлы, в машине ничего не меняется.
+"""Плагин и ваш NBT. Команды check, tyres, report и status ТОЛЬКО ЧИТАЮТ, в машине ничего не меняется.
 
   py -3 tools\\car.py check [--port 31] [--ip 169.254.199.99]
   py -3 tools\\car.py tyres [--port 31]           давление и температура шин вживую
   py -3 tools\\car.py report      разобрать ещё раз уже прочитанное, без машины
+
+  py -3 tools\\car.py install --dry-run    показать, что будет сделано, ничего не записывая
+  py -3 tools\\car.py install      проверить и поставить; перед записью спросит (tools/installer.py)
+  py -3 tools\\car.py status       что стоит, что работает, журналы
+  py -3 tools\\car.py off | on     выключить или включить, не удаляя
+  py -3 tools\\car.py uninstall    удалить полностью; перед удалением спросит
 
 Пароль спросит сам ssh, вводите его вы; программа его не видит. Ответ машины остаётся в local/car (в git не попадает).
 """
@@ -13,6 +19,7 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
@@ -38,6 +45,9 @@ OPTIONS = ["-oHostKeyAlgorithms=+ssh-rsa", "-oPubkeyAcceptedAlgorithms=+ssh-rsa"
 
 # Читает память процесса с целой страницы; пишет только в ответ
 READ = "dd if=%s/proc/%d/as bs=4096 skip=%d count=%d 2>/dev/null"
+# Команды для записи принимает этот цикл, а не сама оболочка: read берёт из связи ровно одну строку, а оболочка может
+# прочитать с запасом и принять начало файла за команды
+LOOP = 'while read -r l; do eval "$l"; done'
 BASE = 0x8048000   # с этого адреса лежит HmiMain3D
 
 
@@ -63,6 +73,31 @@ class Car:
                 raise ValueError("связь прервалась")
             out += part
         return bytes(out[:-len(end)])
+
+    def send(self, path, data):
+        """Файл в машину. dd берёт из этой же связи ровно столько байт, сколько сказано; остальное читает оболочка."""
+        self.n += 1
+        end = b"\n@@DONE%d\n" % self.n
+        try:
+            self.p.stdin.write(("dd ibs=1 obs=4096 count=%d of=%s 2>/dev/null; echo; echo @@DONE%d\n" % (len(data), path, self.n)).encode())
+            self.p.stdin.flush()
+            self.p.stdin.write(data)
+            self.p.stdin.flush()
+        except OSError:
+            raise ValueError("связь прервалась") from None
+        out = bytearray()
+        while not out.endswith(end):
+            part = self.p.stdout.read1(1 << 16)
+            if not part:
+                raise ValueError("связь прервалась")
+            out += part
+
+    def limit(self, seconds):
+        """Оборвать связь, если не уложились; cancel() отменяет."""
+        t = threading.Timer(seconds, self.p.kill)
+        t.daemon = True
+        t.start()
+        return t
 
     def close(self):
         try:
@@ -171,6 +206,7 @@ def verdict(libraries, need, manifests, hmi, loader, font, free_kb):
     lines.append((loader, "запуск отдельных программ (ldqnx.so.2): " + ("есть" if loader else "ldqnx.so.2 не найден")))
     wide = b"toolbarHmiState" in (hmi or b"")
     lines.append((wide, "вид страницы со значками: " + ("поддерживается" if wide else "HmiMain3D не прочитан, проверить нечем" if hmi is None else "страниц такого вида нет")))
+    manifests = re.sub(r"<plugin>\s*<name>NbtSensors</name>.*?</plugin>", "", manifests, flags=re.S)   # это мы сами
     taken = ID in {int(i) for i in re.findall(r"<id>\s*(\d+)\s*</id>", manifests)}
     lines.append((not taken, f"номер плагина {ID}: " + ("уже занят другим плагином" if taken else "свободен")))
     lines.append((True, "шрифт iDrive: " + ("подходит" if not font else "шрифт не подходит (%s), будет похожий открытый" % font)))
@@ -197,10 +233,10 @@ def font_problem(ttf):
     return None
 
 
-def connect(ip, port):
-    print("Читаю NBT, в машине ничего не меняется. Пароль введите сами:", flush=True)
+def connect(ip, port, shell="sh"):
+    print("Сначала только читаю NBT. Пароль введите сами:", flush=True)
     try:
-        return Car(["ssh", "-T", "-p", str(port), *OPTIONS, "root@" + ip, "sh"])
+        return Car(["ssh", "-T", "-p", str(port), *OPTIONS, "root@" + ip, shell])
     except FileNotFoundError:
         raise SystemExit("Нет программы ssh: включите «Клиент OpenSSH» в дополнительных компонентах Windows")
 
@@ -309,12 +345,19 @@ def report(text):
     print("\n" + out + "\n\n" + ("Всё подходит." if all(ok for ok, _ in lines) else "Есть расхождения, ставить пока нельзя."))
     (FOLDER / "report.txt").write_text(out + "\n" + "\n".join("  " + f for f in found) + "\n\n" + text, encoding="utf-8")
     print("Пришлите файл", FOLDER / "report.txt")
+    return all(ok for ok, _ in lines)
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser(description="Проверка NBT, только чтение")
-    p.add_argument("command", choices=["check", "report", "tyres"], help="check: прочитать машину; report: разобрать уже прочитанное; tyres: шины вживую")
+    sys.modules["car"] = sys.modules["__main__"]   # installer.py берёт отсюда же, второй копии не нужно
+    p = argparse.ArgumentParser(description="Плагин и ваш NBT")
+    p.add_argument("command", choices=["check", "report", "tyres", "install", "uninstall", "status", "off", "on"], help="check: прочитать машину; report: разобрать уже прочитанное; tyres: шины вживую; install, uninstall, status, off, on: плагин")
+    p.add_argument("--dry-run", action="store_true", help="install: только показать, что будет сделано")
     p.add_argument("--ip", default="169.254.199.99")
     p.add_argument("--port", type=int, default=22)
     a = p.parse_args()
-    {"check": check, "tyres": watch, "report": lambda *_: again()}[a.command](a.ip, a.port)
+    if a.command in ("check", "tyres", "report"):
+        {"check": check, "tyres": watch, "report": lambda *_: again()}[a.command](a.ip, a.port)
+    else:
+        import installer
+        installer.command(a.command, a.ip, a.port, a.dry_run)

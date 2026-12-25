@@ -9,6 +9,7 @@ test: $(TESTS:%=$(B)/test_%) $(B)/test_loader
 	@for t in $(TESTS:%=$(B)/test_%); do ./$$t || exit 1; done
 	@python3 tests/test_emulator.py
 	@python3 tests/test_car.py
+	@python3 tests/test_installer.py
 	@python3 tests/test_tyres.py
 	@python3 tests/test_gearbox.py
 	@./$(B)/test_loader
