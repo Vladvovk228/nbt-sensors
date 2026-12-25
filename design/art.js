@@ -22,7 +22,7 @@ const wheel = (x, y) => `<rect x="${x - 44}" y="${y - 15}" width="88" height="30
 const car = `<g transform="translate(72 272) scale(${CAR})" fill="none" stroke-linejoin="round" stroke-linecap="round">
   ${wheel(108, 100)}${wheel(108, -100)}${wheel(495, 100)}${wheel(495, -100)}
   <g stroke="#8C8A86" stroke-width="2.4">${half}<g transform="scale(1 -1)">${half}</g></g>
-  <g stroke="#6B6966" stroke-width="3"><path d="M284 0H300M446 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="#000"/></g></g>
+  <g stroke="#6B6966" stroke-width="3"><path d="M284 0H355M446 0H495M495 -78V78M108 -78V-20M108 20V78"/><circle cx="495" cy="0" r="11" fill="#000"/></g></g>
   <rect x="528" y="242" width="64" height="58" rx="6" fill="#000" stroke="#8C8A86" stroke-width="2"/>`;
 const Y = v => 420 - v / 130 * 316;   // шкала графика, как graphY в core/screen.hpp
 const BACK = [

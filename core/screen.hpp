@@ -99,8 +99,7 @@ inline void overview(const App& a, long long ms, Scene& s) {
     s.text("small", "антифриз", 168, 336, DIM);
     s.text("scheme", Str(atf, 0, "°").s, 283, 250, gc, 'c');
     s.text("small", "АКПП", 283, 311, DIM, 'c');
-    s.text("scheme", Str(a.t.get(kInside, ms), 0, "°").s, 330, 284, INK);
-    s.text("small", "салон", 6, 284, DIM, 'a');
+    s.text("scheme", Str(a.t.get(kInside, ms), 0, "°").s, 408, 284, INK, 'c');   // салон
     s.text("batt", Str(bat, 0, "%").s, 560, 268, INK, 'c');
     s.text("small", "АКБ", 560, 291, DIM, 'c');
 
