@@ -13,6 +13,7 @@ test: $(TESTS:%=$(B)/test_%) $(B)/test_loader
 	@python3 tests/test_remote.py
 	@python3 tests/test_tyres.py
 	@python3 tests/test_gearbox.py
+	@python3 tests/test_sensors.py
 	@./$(B)/test_loader
 replay: $(B)/replay $(B)/synthetic.log
 	./$(B)/replay $(B)/synthetic.log

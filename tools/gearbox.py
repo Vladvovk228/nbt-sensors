@@ -47,14 +47,14 @@ def field(file, did, r, at):
             "kind": r.get("DATENTYP", "").lower(), "low": r.get("L/H", "").lower() == "low", "mul": number("MUL", 1.0), "div": number("DIV", 1.0) or 1.0, "add": number("ADD", 0.0)}
 
 
-def scan(path):
+def scan(path, want=oil):
     t = tables(path.read_bytes())
     for r in t.get("SG_FUNKTIONEN", []):
         if not re.fullmatch(r"0x[0-9A-Fa-f]{1,4}", r.get("ID", "")) or "22" not in r.get("SERVICE", "22"):
             continue
         did, inner = int(r["ID"], 16), t.get(r.get("RES_TABELLE", "-").upper())
         if inner is None:
-            if oil(r.get("ARG", ""), r.get("RESULTNAME", "")) and r.get("DATENTYP", "").lower() in SIZES:
+            if want(r.get("ARG", ""), r.get("RESULTNAME", "")) and r.get("DATENTYP", "").lower() in SIZES:
                 yield field(path.stem, did, r, 0)
             continue
         at = 0
@@ -62,7 +62,7 @@ def scan(path):
             kind = f.get("DATENTYP", "").lower()
             if kind not in SIZES:
                 break   # дальше места полей неизвестны
-            if oil(f.get("RESULTNAME", "")):
+            if want(f.get("RESULTNAME", "")):
                 yield field(path.stem, did, f, at)
             at += struct.calcsize(SIZES[kind])
 
