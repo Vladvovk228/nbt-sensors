@@ -62,4 +62,10 @@ assert len(b.asked) == len(set(b.asked))                         # каждый 
 line = s.show(good, {d: b.read(0x12, d) for d in {f["id"] for f in good}})
 assert "STAT_LADEDRUCK_WERT 1000" in line and "STAT_LADELUFTTEMPERATUR_WERT 32" in line, line
 assert s.choose(b, 0x29, found["brakes"]) == (None, [], 0)       # блок не ответил ни на что
+# ни одна тема не теряется, даже если значений много: по два на тему, числа со словом SPANNUNG (вольты датчика) последними
+many = [{**good[0], "id": 0x6000 + i, "name": "STAT_LADEDRUCK_%d_WERT" % i} for i in range(20)] + [{**good[0], "id": 0x59E7, "name": "STAT_OELDRUCK_WERT"}]
+many.insert(0, {**good[0], "id": 0x4AB8, "name": "STAT_SAUGROHRDRUCK_SPANNUNG_WERT"})
+few = s.main_ones("motor", many)
+assert [f["name"] for f in few] == ["STAT_LADEDRUCK_0_WERT", "STAT_LADEDRUCK_1_WERT", "STAT_OELDRUCK_WERT"]
+assert s.formula({**good[0], "kind": "unsigned int", "mul": 0.1, "div": 1.0, "add": -5.0, "unit": "hPa", "low": False}, b"\x27\x10") == "байты 2710, unsigned int high x0.1 /1 -5 = 995 hPa"
 print("sensors: all passed")

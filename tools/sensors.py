@@ -71,6 +71,19 @@ def choose(link, ecu, fields):
     return best
 
 
+def main_ones(block, good):
+    """Что показывать вживую: до двух значений на каждую тему, напряжения датчиков в последнюю очередь."""
+    out = []
+    for name, *_ in TOPICS[block]:
+        mine = [f for f in good if topic(block, f["name"], f["info"]) == name]
+        out += sorted(mine, key=lambda f: "SPANNUNG" in f["name"] or "REGELUNG" in f["name"])[:2]
+    return out
+
+
+def formula(f, body):
+    return "байты %s, %s %s x%g /%g %+g = %g %s" % (body.hex(), f["kind"], "low" if f["low"] else "high", f["mul"], f["div"], f["add"], value(f, body), f["unit"])
+
+
 def show(good, bodies):
     return "  ".join("%s %g %s" % (f["name"], value(f, bodies[f["id"]] or b"") or 0, f["unit"]) if value(f, bodies[f["id"]] or b"") is not None else f["name"] + " --" for f in good)
 
@@ -97,11 +110,11 @@ def read(ip):
             except OSError as error:
                 say("%s: не ответил (%s)" % (NAMES[block], error))
                 continue
-            say("%s: тип %s, подошёл файл %s, ответов %d%%" % (NAMES[block], kind.hex() if kind else "?", file or "ни один", share * 100))
+            say("%s: тип %s, вопросов в файлах %d, подошёл файл %s, ответов %d%%" % (NAMES[block], kind.hex() if kind else "?", len({f["id"] for f in found[block]}), file or "ни один", share * 100))
             for f in good:
-                say("   %04X +%d  %-22s %s" % (f["id"], f["at"], topic(block, f["name"], f["info"]) or "", f["name"]))
+                say("   %04X +%d  %-22s %-40s %s" % (f["id"], f["at"], topic(block, f["name"], f["info"]) or "", f["name"], formula(f, link.read(ecu, f["id"]) or b"\0" * 8)))
             if good:
-                chosen[block] = good[:12]
+                chosen[block] = main_ones(block, good)
         if not chosen:
             raise SystemExit("Ничего не ответило. Двигатель заведён? E-Sys, INPA и ISTA закрыты?")
         print("Числа раз в секунду, остановка Ctrl+C. Слегка нажмите на газ на месте: наддув должен измениться.")
