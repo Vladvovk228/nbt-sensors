@@ -11,7 +11,7 @@
 namespace nbts {
 
 struct GearboxQuery {
-    enum Answer { kMore, kSkip, kPing, kNo, kValue };   // мало байт; не наш кадр; проверка связи; отказ или мусор; число
+    enum Answer { kMore, kSkip, kPing, kNo, kRefused, kValue };   // мало байт; не наш кадр; проверка связи; шлюз отказал или мусор; коробка отказала; число
     enum { kEgs = 0x18, kTester = 0xF4, kHead = 6, kMaxFrame = 512 };
     char ip[16];
     int port, did, at, size, hundredths, add;
@@ -52,12 +52,12 @@ struct GearboxQuery {
         if ((kind >= 0x40 && kind < 0x50) || kind == 0xFF) return kNo;
         if (kind != 1 || all < kHead + 5 || b[6] != kEgs) return kSkip;
         const uint8_t* u = b + 8;
-        if (u[0] == 0x7F && u[1] == 0x22) return u[2] == 0x78 ? kSkip : kNo;   // 78: подождите
+        if (u[0] == 0x7F && u[1] == 0x22) return u[2] == 0x78 ? kSkip : kRefused;   // 78: подождите
         if (u[0] != 0x62 || (u[1] << 8 | u[2]) != did) return kSkip;
         if (all < (size_t)(kHead + 5 + at + size)) return kNo;
         const uint8_t* d = u + 3 + at;
         const double v = (size == 2 ? d[0] << 8 | d[1] : d[0]) * hundredths / 100.0 + add;
-        if (v < -50 || v > 200) return kNo;
+        if (v < -50 || v > 200) return kRefused;
         *c = v;
         return kValue;
     }
@@ -77,6 +77,21 @@ private:
         return n > 0;
     }
 };
+
+// Адреса вида p0.p1.x.y из таблицы соседей по сети (ответ sysctl). Устройство записей в QNX не описано, поэтому ищем в ней сами
+// адреса: 16 байт, начинаются с "16, 2, 0, 0" и кончаются восемью нулями. Свой адрес (199.99) и повторы пропускаем.
+inline int neighbours(const uint8_t* t, size_t size, uint8_t p0, uint8_t p1, uint8_t (*ip)[4], int most) {
+    int n = 0;
+    for (size_t i = 0; i + 16 <= size && n < most; ++i) {
+        const uint8_t* a = t + i;
+        if (a[0] != 16 || a[1] != 2 || a[2] || a[3] || a[4] != p0 || a[5] != p1 || (a[6] == 199 && a[7] == 99)) continue;
+        bool fits = true;
+        for (int k = 8; k < 16; ++k) fits = fits && !a[k];
+        for (int k = 0; k < n; ++k) fits = fits && memcmp(ip[k], a + 4, 4);
+        if (fits) memcpy(ip[n++], a + 4, 4);
+    }
+    return n;
+}
 
 }   // namespace nbts
 #endif

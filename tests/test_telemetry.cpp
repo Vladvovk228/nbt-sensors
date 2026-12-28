@@ -170,11 +170,11 @@ int main() {
         CHECK(q.answer(yes, sizeof yes, &c) == GearboxQuery::kValue && c == 48);
         for (size_t n = 0; n < sizeof yes; ++n) CHECK(q.answer(yes, n, &c) == GearboxQuery::kMore);
         CHECK(q.answer(echo, sizeof echo, &c) == GearboxQuery::kSkip && q.answer(wait, sizeof wait, &c) == GearboxQuery::kSkip && q.answer(other, sizeof other, &c) == GearboxQuery::kSkip);
-        CHECK(q.answer(no, sizeof no, &c) == GearboxQuery::kNo && q.answer(busy, sizeof busy, &c) == GearboxQuery::kNo && q.answer(mad, sizeof mad, &c) == GearboxQuery::kNo);
+        CHECK(q.answer(no, sizeof no, &c) == GearboxQuery::kRefused && q.answer(busy, sizeof busy, &c) == GearboxQuery::kNo && q.answer(mad, sizeof mad, &c) == GearboxQuery::kNo);
         CHECK(q.answer(ping, sizeof ping, &c) == GearboxQuery::kPing);
         CHECK(GearboxQuery::frame(yes) == 13 && GearboxQuery::frame(ping) == 6);
         static const uint8_t cold[] = {0, 0, 0, 7, 0, 1, 0x18, 0xf4, 0x62, 0xda, 0x12, 0xff, 0xff};
-        CHECK(q.answer(cold, sizeof cold, &c) == GearboxQuery::kNo);        // такой температуры не бывает
+        CHECK(q.answer(cold, sizeof cold, &c) == GearboxQuery::kRefused);        // такой температуры не бывает
         static const char* const junk[] = {"", "1.2.3 6801 da12 0 2 100 -48", "1.2.3.4 0 da12 0 2 100 -48", "1.2.3.4 6801 da12 0 3 100 -48", "1.2.3.4 6801 da12 99 2 100 -48", "1.2.3.4 6801 da12 0 2 100"};
         for (size_t i = 0; i < sizeof junk / sizeof *junk; ++i) CHECK(!q.parse(junk[i]) && !q.did);
         App a;                                                             // коробка не продлевает жизнь остальным числам
@@ -209,6 +209,16 @@ int main() {
         App b;                                                             // машина оборотов не отдаёт: судим по скорости
         b.feed("engine.RPMSpeed", "{\"RPMSpeed\":65535}", 0); b.feed("driving.speedActual", "{\"speedActual\":5}", 0); b.second(0);
         CHECK(b.engineRecently(1000));
+    }
+    {   // соседи по сети из таблицы системы: берём все адреса 169.254, кроме своего, без повторов
+        uint8_t t[200];
+        memset(t, 0xEE, sizeof t);
+        static const uint8_t who[5][4] = {{169, 254, 12, 34}, {169, 254, 199, 99}, {10, 0, 0, 1}, {169, 254, 12, 34}, {169, 254, 77, 5}};
+        for (int i = 0; i < 5; ++i) { uint8_t* a = t + 7 + i * 33; memset(a, 0, 16); a[0] = 16; a[1] = 2; memcpy(a + 4, who[i], 4); }
+        uint8_t ip[4][4];
+        CHECK(neighbours(t, sizeof t, 169, 254, ip, 4) == 2 && !memcmp(ip[0], who[0], 4) && !memcmp(ip[1], who[4], 4));
+        CHECK(neighbours(t, sizeof t, 169, 254, ip, 1) == 1 && neighbours(t, 20, 169, 254, ip, 4) == 0 && neighbours(t, 0, 169, 254, ip, 4) == 0);
+        CHECK(neighbours(t, 7 + 16, 169, 254, ip, 4) == 1);
     }
     {   // рекорды переживают выключение
         App a, b;

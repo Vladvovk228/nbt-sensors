@@ -234,10 +234,13 @@ static int gateway(int port, int questions) {
         close(c);
     }
 }
+static void config(const char* text) { FILE* f = fopen("plugin/gearbox.cfg", "w"); fputs(text, f); fclose(f); }
+static bool said(const char* what) { return text("nbt-sensors-svc.log").find(what) != std::string::npos; }
 static void gearbox() {
     bmw::PluginApp* a;
+    FILE* f;
     copy("assets.bin", "plugin/assets.bin"); program("nbt_sensors");
-    FILE* f = fopen("plugin/gearbox.cfg", "w"); fputs("127.0.0.1 16801 da12 0 2 100 -48\n", f); fclose(f);
+    config("127.0.0.1 16801 da12 0 2 100 -48\n");
     int g = gateway(16801, 2);
     a = create(); run(3600);
     send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(1500);
@@ -246,18 +249,34 @@ static void gearbox() {
     CHECK(text("gateway.log").empty());                       // двигатель не работает: тоже
     send("engine.RPMSpeed", "{\"RPMSpeed\":700}"); run(2500);
     const std::string some = last("p-gearbox.png");
-    CHECK(text("gateway.log").find("000000050001f41822da12") == 0 && text("nbt-sensors-svc.log").find("gearbox: first answer, C 48") != std::string::npos);
+    CHECK(text("gateway.log").find("000000050001f41822da12") == 0 && said("gearbox: first answer, C 48"));
     run(6500);                                                // третий вопрос без ответа
     send("engine.temperature", "{\"temperature\":{\"engine\":88,\"oil\":93}}"); run(500);
     CHECK(alive(lastPid) && last() != some);                  // число пропало, а не застыло
-    CHECK(text("nbt-sensors-svc.log").find("gearbox: no answer") != std::string::npos);
+    CHECK(said("gearbox: connected, but silent"));
     setFocus(false); run(1000);
     const std::string before = text("gateway.log"); run(4000);
     CHECK(text("gateway.log") == before);
     for (size_t i = 0; i < before.size(); i += 23) CHECK(before.compare(i, 22, "000000050001f41822da12") == 0);   // ушли только вопросы
     pluginAppInfo.destroy(a);
     kill(g, SIGKILL); waitpid(g, 0, 0);
-    unlink("plugin/gearbox.cfg");
+
+    // шлюз сменил адрес, на общий вопрос никто не отвечает: находим его среди соседей по сети; первый сосед не шлюз
+    config("127.0.0.77 16802 da12 0 2 100 -48\n");
+    { static const unsigned char arp[] = {1, 2, 3, 16, 2, 0, 0, 127, 0, 0, 78, 0, 0, 0, 0, 0, 0, 0, 0, 9, 16, 2, 0, 0, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5};
+      f = fopen("neighbours", "wb"); fwrite(arp, 1, sizeof arp, f); fclose(f); }
+    g = gateway(16802, 100);
+    reset(); a = create(); setFocus(true); run(3600);
+    send("engine.RPMSpeed", "{\"RPMSpeed\":700}"); run(7000);
+    CHECK(said("gearbox: no connection to") && said("gearbox: first answer, C 48"));
+    // шлюз пропал и вернулся: пробуем снова через секунды, а не через минуты
+    kill(g, SIGKILL); waitpid(g, 0, 0); run(6000);
+    send("engine.RPMSpeed", "{\"RPMSpeed\":710}");
+    unlink("gateway.log"); g = gateway(16802, 100); run(9000);
+    CHECK(text("gateway.log").size() > 20 && said("gearbox: answers again"));
+    pluginAppInfo.destroy(a);
+    kill(g, SIGKILL); waitpid(g, 0, 0);
+    unlink("neighbours"); unlink("plugin/gearbox.cfg");
 
     // рекорд записан сразу, читается при следующем включении, без нового рекорда файл не трогаем
     reset(); a = create(); run(3600);

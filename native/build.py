@@ -81,7 +81,7 @@ def main():
         for d in parts:
             (d / "plugin").mkdir(parents=True)
         fake = [*CXX, "-DNBTS_FAKE", '-DNBTS_RAM="."', '-DNBTS_SLOT="plugin"', '-DNBTS_SHARED="shared"', '-DNBTS_KEEP="."', "-DNBTS_PROVEN_MS=4000",
-                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-DNBTS_FORGET_SEC=7", "-c"]
+                "-DNBTS_STALE_MS=2000", "-DNBTS_ORPHAN_MS=2000", "-DNBTS_GEARBOX_MS=2000", "-DNBTS_ASK_MS=1000", "-DNBTS_PAUSE_MS=2000", "-DNBTS_FORGET_SEC=7", "-c"]
         musl = ["-target", "x86-linux-musl", "-static", "-mstackrealign", "-O1", "-Wall", "-Wno-unused-private-field"]
         run("c++", *fake, HERE / "plugin.cpp", "-o", t / "plugin.o")
         run("c++", *fake, HERE / "service.cpp", "-o", t / "service.o")

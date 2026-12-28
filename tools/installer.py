@@ -160,10 +160,13 @@ def check_up(s, plugin, service, processes, memory):
     else:
         moving = bool(raw) and any(int(n) < 65534 for n in " ".join(raw[-1]).split()[:8])
         add(True if moving else None, "шины: данные есть" if moving else "шины: датчики начнут передавать на ходу")
-    if "gearbox: first answer" in service:
+    box = re.findall(r"gearbox: ([a-z ,]+)", service)
+    if not box:
+        add(None, "коробка: спросим, когда двигатель работает и открыта страница «Датчики»")
+    elif "answer" in box[-1] and "nobody" not in box[-1]:
         add(True, "коробка отвечает")
     else:
-        add(None, "коробка не ответила" if "gearbox: no answer" in service else "коробка: спросим, когда двигатель работает и открыта страница «Датчики»")
+        add(None, "коробка: " + ("связь есть, но она молчит или отказывает" if any(w in box[-1] for w in ("silent", "refused", "closed")) else "нет связи со шлюзом машины"))
     page = "frame, KB" in service
     add(True if page else None, "страница открывалась и рисуется" if page else "страницу «Датчики» ещё не открывали")
     m = re.search(r"FreeMem:(\d+)", memory)
@@ -373,12 +376,20 @@ def command(what, ip, port, dry):
             memory, processes, plugin, service = (link.run(c + " 2>/dev/null").decode("utf-8", "replace") for c in (
                 "pidin info", "pidin -p nbt_sensors ar", "cat %s%s.log" % (link.root, RAM), "cat %s%s-svc.log" % (link.root, RAM)))
             found = check_up(s, plugin, service, processes, memory)
+            # сеть глазами NBT: по ней видно, где шлюз и почему до него не достучаться. Последней: если зависнет, остальное уже есть
+            watch = link.limit(PATIENCE)
+            try:
+                net = link.run("; ".join("echo '# %s'; %s 2>&1" % (c, c) for c in ("ifconfig -a", "netstat -rn", "arp -an", "netstat -an", "pfctl -s rules"))).decode("utf-8", "replace")
+            except ValueError:
+                net = "сеть: не ответила"
+            finally:
+                watch.cancel()
             if found:
                 lines += ["", *({True: "  да   ", False: "  НЕТ  ", None: "  --   "}[ok] + text for ok, text in found), "",
                           "Есть неполадки: пришлите файл журналов." if any(ok is False for ok, _ in found) else "Всё работает." if all(ok for ok, _ in found) else "Ошибок нет. Строки с -- пока проверить нельзя."]
             print("\n".join(lines))
             car.FOLDER.mkdir(parents=True, exist_ok=True)
-            (car.FOLDER / "status.txt").write_text("\n".join(lines) + "\n\n" + "\n".join((memory, processes, plugin, service)), encoding="utf-8")
+            (car.FOLDER / "status.txt").write_text("\n".join(lines) + "\n\n" + "\n".join((memory, processes, plugin, service, net)), encoding="utf-8")
             print("Журналы:", car.FOLDER / "status.txt")
         else:
             if not look(link)["installed"]:
