@@ -379,7 +379,8 @@ def command(what, ip, port, dry):
             # сеть глазами NBT: по ней видно, где шлюз и почему до него не достучаться. Последней: если зависнет, остальное уже есть
             watch = link.limit(PATIENCE)
             try:
-                net = link.run("; ".join("echo '# %s'; %s 2>&1" % (c, c) for c in ("ifconfig -a", "netstat -rn", "arp -an", "netstat -an", "pfctl -s rules"))).decode("utf-8", "replace")
+                lib = "LD_LIBRARY_PATH=/lib:/usr/lib:/opt/sys/lib:/boot/lib:/proc/boot"   # сетевые утилиты QNX без него не грузят libsocket
+                net = link.run("; ".join("echo '# %s'; %s %s 2>&1" % (c, lib, c) for c in ("ifconfig", "netstat -rn", "netstat -in", "pfctl -s rules", "pfctl -s nat"))).decode("utf-8", "replace")
             except ValueError:
                 net = "сеть: не ответила"
             finally:
